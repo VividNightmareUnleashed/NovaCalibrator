@@ -307,9 +307,9 @@ namespace
 			if (CalCtx.driftSlideEvents > 0)
 				line += FormatString("; %u position change%s of up to %.1f cm when the device did not move",
 					CalCtx.driftSlideEvents, CalCtx.driftSlideEvents == 1 ? "" : "s", CalCtx.driftMaxSlideM * 100.0);
-			if (CalCtx.discontinuousLossEvents > 0)
+			if (CalCtx.headsetLossEvents > 0)
 				line += FormatString("; %u tracking dropout%s with a position change",
-					CalCtx.discontinuousLossEvents, CalCtx.discontinuousLossEvents == 1 ? "" : "s");
+					CalCtx.headsetLossEvents, CalCtx.headsetLossEvents == 1 ? "" : "s");
 			details.push_back(line);
 		}
 		// Only while the loop is running: a correction count under "needs

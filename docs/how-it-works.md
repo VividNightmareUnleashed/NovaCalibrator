@@ -81,13 +81,14 @@ Runtime alignment maintenance uses the timestamped pose ring and calibration sol
   and the detected universe delta is applied to the calibration. Active alignment monitoring
   runs every 50 ms even with the dashboard closed.
 - **Drift detection** — alignment staleness is scored from calibration age plus
-  stationary-slide and tracking-loss evidence, shown in the overlay, and raised as
-  a one-shot notification instead of letting the alignment degrade silently.
+  stationary slides and headset tracking-loss evidence, shown in the overlay, and raised as
+  a one-shot notification. A body tracker that returns far from its predicted
+  position can still trigger a Motion Recorder clip. Its recovery does not raise the drift score.
 - **Base station visibility** — SteamVR's lighthouse driver logs which base
   stations each tracker sees and when one drops out. Nova Calibrator follows that
   log, lays the stations out per device on the Lighthouse tab (which ones each
   tracker has in view, and which station drops out most), and stops counting a
-  tracker's slide or re-appearance as drift evidence while it sees fewer than
+  tracker's slide as drift evidence while it sees fewer than
   two stations and for ten seconds after it lost or regained one.
   Nothing changes when the log is unavailable. See
   [docs/lighthouse-visibility.md](lighthouse-visibility.md).

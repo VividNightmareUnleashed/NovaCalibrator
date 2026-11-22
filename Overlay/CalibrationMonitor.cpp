@@ -110,32 +110,7 @@ static void NotifyStaleAlignment(CalibrationContext &ctx)
 
 static void UpdateDriftScore(CalibrationContext &ctx)
 {
-	// Age alone can only ever say "aging": it saturates at 0.5 after 24 h,
-	// below the stale threshold. Observed evidence is what crosses the line.
-	// A continuously maintained calibration is not aging: each auto-applied
-	// correction re-measures the alignment, so age counts from the later of
-	// the manual solve and the last correction.
-	double ageScore = 0.0;
-	double ageBase = std::max(ctx.calibrationUnixTime, ctx.lastAutoCorrectionUnixTime);
-	if (ageBase > 0.0)
-	{
-		double ageHours = (static_cast<double>(std::time(nullptr)) - ageBase) / 3600.0;
-		ageScore = std::min(std::max(ageHours, 0.0) / 24.0, 1.0) * 0.5;
-	}
-
-	// A large slide dominates; repeated small events accumulate. Loss glitches
-	// are weaker evidence than observed slides.
-	double slideScore = std::min(ctx.driftMaxSlideM / 0.04, 1.0);
-	double repeatScore = std::min((ctx.driftSlideEvents + 0.5 * ctx.discontinuousLossEvents) / 8.0, 1.0);
-	double evidence = std::max(slideScore, repeatScore);
-
-	// Soft-OR: independent evidence compounds without exceeding 1.
-	ctx.driftScore = 1.0 - (1.0 - ageScore) * (1.0 - evidence);
-
-	// One slide window is evidence rather than a verdict. Cap the combined score
-	// until another event corroborates it; persistent drift quickly lifts the cap.
-	if (ctx.driftSlideEvents + ctx.discontinuousLossEvents <= 1)
-		ctx.driftScore = std::min(ctx.driftScore, 0.5);
+	ctx.driftScore = ctx.AlignmentDriftScoreAt(static_cast<double>(std::time(nullptr)));
 
 	ctx.alignment =
 		ctx.driftScore >= questcal::DriftStaleScore ? CalibrationContext::AlignmentHealth::Stale :
@@ -975,9 +950,11 @@ void calibration_internal::RuntimeMonitorTick(CalibrationContext &ctx, double no
 		}
 		else
 		{
-			ctx.discontinuousLossEvents++;
-			snprintf(buf, sizeof buf,
-				"Device %u recovered %.1f cm away from where tracking dropped -- possible re-localization\n",
+			ctx.RecordLossRecovery(drift.deviceId);
+			const char *format = drift.deviceId == vr::k_unTrackedDeviceIndex_Hmd
+				? "Device %u recovered %.1f cm away from where tracking dropped -- possible re-localization\n"
+				: "Tracker %u recovered with a %.1f cm position prediction error\n";
+			snprintf(buf, sizeof buf, format,
 				drift.deviceId, drift.magnitude * 100.0);
 		}
 		ctx.Log(buf);

@@ -17,6 +17,7 @@
 #include <Eigen/Geometry>
 #include <openvr.h>
 
+#include <algorithm>
 #include <ctime>
 #include <deque>
 #include <functional>
@@ -103,7 +104,28 @@ struct CalibrationProfileState
 	double calibrationUnixTime = 0.0;
 	uint32_t driftSlideEvents = 0;
 	double driftMaxSlideM = 0.0;
+	// The recorder and diagnostics include recoveries on every observed device.
 	uint32_t discontinuousLossEvents = 0;
+	uint32_t headsetLossEvents = 0;
+	void RecordLossRecovery(uint32_t deviceId)
+	{
+		++discontinuousLossEvents;
+		if (deviceId == vr::k_unTrackedDeviceIndex_Hmd)
+			++headsetLossEvents;
+	}
+	double AlignmentDriftScoreAt(double unixTime) const
+	{
+		// Each continuous correction renews the alignment. Age alone reaches
+		// at most 0.5 after a day, below the recalibration warning threshold.
+		const double renewed = (std::max)(calibrationUnixTime, lastAutoCorrectionUnixTime);
+		const double age = renewed > 0.0 ? 0.5 * std::clamp((unixTime - renewed) / 86400.0, 0.0, 1.0) : 0.0;
+		// A tracker can return anywhere after an occlusion without either
+		// playspace moving. It contributes neither weight nor corroboration.
+		const double slides = (std::min)(driftMaxSlideM / 0.04, 1.0);
+		const double repeats = (std::min)((driftSlideEvents + 0.5 * headsetLossEvents) / 8.0, 1.0);
+		const double score = 1.0 - (1.0 - age) * (1.0 - (std::max)(slides, repeats));
+		return driftSlideEvents + headsetLossEvents <= 1 ? (std::min)(score, 0.5) : score;
+	}
 	// The drift evidence was acted on (a correction, a re-anchor or a new
 	// calibration), so it starts over.
 	void ClearDriftEvidence()
@@ -111,6 +133,7 @@ struct CalibrationProfileState
 		driftSlideEvents = 0;
 		driftMaxSlideM = 0.0;
 		discontinuousLossEvents = 0;
+		headsetLossEvents = 0;
 	}
 	double driftScore = 0.0;
 	enum class AlignmentHealth { Fresh, Aging, Stale };

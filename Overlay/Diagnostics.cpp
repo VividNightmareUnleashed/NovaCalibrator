@@ -730,6 +730,7 @@ void DescribeContinuousCalibration(std::ostream &out, const CalibrationContext &
 	out << "drift: " << ctx.driftSlideEvents << " slips up to " << ctx.driftMaxSlideM * 100.0 << " cm, "
 		<< ctx.discontinuousLossEvents << " tracking dropouts with a position change, "
 		<< ctx.jumpsCompensated << " universe jumps compensated\n";
+	out << "tracking dropouts counted as headset drift evidence: " << ctx.headsetLossEvents << "\n";
 	out << "pose channel: " << (ctx.poseRingOpen ? "open" : "closed") << "\n\n";
 }
 

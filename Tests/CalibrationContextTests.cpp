@@ -4,6 +4,7 @@
 #include "../Overlay/DriverWorker.h"
 #include "../Overlay/Diagnostics.h"
 #include "../Overlay/DiagnosticsPolicy.h"
+#include "../Overlay/QualityBands.h"
 #include "../Overlay/SessionLogTrim.h"
 #include "../Overlay/UniverseVerdict.h"
 
@@ -14,6 +15,32 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+
+bool TrackerRecoveryWarningScenario()
+{
+	CalibrationProfileState profile;
+	profile.calibrationUnixTime = 100.0;
+	const double now = profile.calibrationUnixTime + 86400.0;
+	// Two consecutive bursts in the Quest 2 report. Even at maximum age
+	// the bursts must neither start a warning nor corroborate a single slide.
+	for (int i = 0; i < 39; ++i)
+		profile.RecordLossRecovery(i < 26 ? 5u : 7u);
+	const bool quiet = profile.discontinuousLossEvents == 39 && profile.headsetLossEvents == 0 &&
+		profile.AlignmentDriftScoreAt(now) == 0.5;
+	profile.driftSlideEvents = 1;
+	profile.driftMaxSlideM = 0.04;
+	const bool single = profile.AlignmentDriftScoreAt(now) < questcal::DriftStaleScore;
+	++profile.driftSlideEvents;
+	const bool sustained = profile.AlignmentDriftScoreAt(now) >= questcal::DriftStaleScore;
+	profile.ClearDriftEvidence();
+	for (int i = 0; i < 12; ++i)
+		profile.RecordLossRecovery(vr::k_unTrackedDeviceIndex_Hmd);
+	const bool headset = profile.discontinuousLossEvents == 12 && profile.headsetLossEvents == 12 &&
+		profile.AlignmentDriftScoreAt(profile.calibrationUnixTime) >= questcal::DriftStaleScore;
+	profile.ClearDriftEvidence();
+	return quiet && single && sustained && headset && profile.headsetLossEvents == 0 &&
+		profile.discontinuousLossEvents == 0 && profile.AlignmentDriftScoreAt(profile.calibrationUnixTime) == 0.0;
+}
 
 bool DiagnosticsExportScenario()
 {

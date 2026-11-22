@@ -84,6 +84,7 @@ bool ContinuousWindowDiagnosticsScenario();
 bool ContinuousPairingDiagnosticsScenario();
 bool HookMaskFromSynchronizedVerdictsScenario();
 bool CalibrationEditOrClearOnlyIdleScenario();
+bool TrackerRecoveryWarningScenario();
 bool AdoptionSavedAtOnceScenario();
 void RunReviewRegressionScenarios(void (*check)(const char *, bool, const char *));
 void RunTrackerFrameCorrectionScenarios(void (*check)(const char *, bool, const char *));
@@ -3502,6 +3503,8 @@ void RunJumpScenarios()
 
 void RunDriftScenarios()
 {
+	Check("drift: tracker recovery bursts stay diagnostic while headset recoveries and sustained slides still warn",
+		TrackerRecoveryWarningScenario(), "26 recoveries on tracker 5, then 13 on tracker 7");
 	const double rate = 90.0;
 	char detail[256];
 
