@@ -323,7 +323,7 @@ inline void HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 		const double share = -std::expm1(-seconds / VelocityTrustSeconds);
 		state.velocityTrust += share * ((error <= ExplainedShare * travel ? 1.0 : 0.0) - state.velocityTrust);
 	}
-	if (!trusted || !(error > MotionNoiseMeters + 0.5 * MotionAccelerationAllowance * seconds * seconds))
+	if (!(error > MotionNoiseMeters + 0.5 * MotionAccelerationAllowance * seconds * seconds))
 		return;
 	// Fast movement leaves more: a velocity that is a little off is off by
 	// more meters. At rest the speeds cover nothing and the limit above decides.
@@ -333,9 +333,12 @@ inline void HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 	// A jump, of any size: the part that goes against what is held undoes it.
 	TakeBack(state.heldPosition, unexplained);
 	TakeBack(state.heldMotion, unexplained);
-	// What is left of it is held when the pair is judged and the device is
-	// not simply in another place.
-	if (!judged || error > MaxMotionResidualMeters)
+	// What is left of it is held when the stream's velocities are trusted, the
+	// pair is judged and the device is not simply in another place. Taking a
+	// hold back, above, asks none of that: a held jump is itself evidence
+	// against the velocities and can take the stream under TrustedVelocities,
+	// and the driver's undoing of it must still take the hold back.
+	if (!trusted || !judged || error > MaxMotionResidualMeters)
 		return;
 	for (int i = 0; i < 3; ++i)
 		state.heldMotion[i] += unexplained[i];

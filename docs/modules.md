@@ -106,11 +106,13 @@ recordings and the calibration get the pose as it came.
   only on a stream whose velocities have accounted for its movement
   (`posefilter::TrustedVelocities`), on poses at most 27 ms apart, and not
   across limited tracking.
-  A jump on such a stream that goes against what is held takes it back even
-  where nothing new would be held (limited tracking at one end, poses that
-  arrived far apart, a step of more than 8 cm): a driver that makes a jump
-  and undoes it while tracking is limited would otherwise leave the pose on
-  the far side of the device by the whole hold.
+  A jump that goes against what is held takes it back on any stream, even
+  where nothing new would be held (velocities that are not trusted, limited
+  tracking at one end, poses that arrived far apart, a step of more than
+  8 cm). A held jump counts against the stream's velocities and can take
+  them under the trusted share, and tracking can be limited when the driver
+  undoes the jump: in both cases the pose would otherwise stay on the far
+  side of the device by what is still held.
 
 What is held goes out with time whatever the stream does next.
 

@@ -436,6 +436,24 @@ void JumpScenarios(Check check)
 	const double frame = 1.0 / 45.0;
 	check("pose filter: a 45 Hz stream has room for more acceleration, and a jump past it is still held",
 		pair(frame, 0.025, 0.12) == 0.025 && std::abs(pair(frame, 0.055, 0.12) - 0.015) < 1e-10, "");
+	// Earn just enough trust to hold a 40 mm step. That step takes trust
+	// below the threshold, then the next (limited) report returns to rest.
+	State threshold;
+	for (int i = 0; i <= 54; ++i)
+		sample(threshold, i * frame, i * frame * 0.4, 0.4);
+	const double rest = (54 * 0.4 + 0.2) * frame;
+	sample(threshold, 55 * frame, rest, 0.0);
+	const double beforeJump = threshold.velocityTrust;
+	const double atJump = sample(threshold, 56 * frame, rest + 0.04, 0.0);
+	const double afterJump = threshold.velocityTrust;
+	const double atReturn = sample(threshold, 57 * frame, rest, 0.0, false);
+	const double atRest = sample(threshold, 58 * frame, rest, 0.0);
+	const double nextJump = sample(threshold, 59 * frame, rest + 0.04, 0.0);
+	snprintf(detail, sizeof detail, "trust %.4f to %.4f, output on return %.3f mm from rest",
+		beforeJump, afterJump, (atReturn - rest) * 1000.0);
+	check("pose filter: a held 45 Hz jump cancels on reversal after trust falls below threshold",
+		beforeJump >= TrustedVelocities && afterJump < TrustedVelocities && std::abs(atJump - rest) < 1e-10 &&
+		std::abs(atReturn - rest) < 1e-10 && std::abs(atRest - rest) < 1e-10 && nextJump == rest + 0.04, detail);
 	check("pose filter: a device at rest that jumps is held, with no speed to measure the jump against",
 		std::abs(pair(Tick, 0.035, 0.0)) < 1e-10, "a step of 35 mm in 4 ms from rest is no movement");
 	check("pose filter: a long interval, a device in another place and limited tracking at either end are not judged",
