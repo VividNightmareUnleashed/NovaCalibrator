@@ -2913,6 +2913,53 @@ void PlaybackTiming(Check check)
 		at(0.114, 0.5) && at(0.175, 0.7) && at(0.233, 0.8645) && at(0.242, 0.8995), "");
 }
 
+void PlaybackTurnAt45Hz(Check check)
+{
+	using namespace reference;
+	const double pi = std::acos(-1.0);
+	const int64_t ticks = ClockRate / 45;
+	const double dt = static_cast<double>(ticks) / ClockRate;
+	const double yaw = 4.0 * pi / 180.0;
+	const auto plays = [&](double tilt, int rateAxis, double sign, bool interpolate) {
+		std::string bytes;
+		AppendHeader(bytes, FileHeader());
+		Sample s = PlaybackPose(3, StartCount, 0.0);
+		const double w = std::cos(tilt / 2.0), x = std::sin(tilt / 2.0);
+		s.rotation[0] = w;
+		s.rotation[1] = x;
+		s.angularVelocity[rateAxis] = sign * yaw / dt;
+		AppendSample(bytes, s);
+		s.qpc += ticks;
+		// World yaw after the initial tilt. Negate the quaternion to exercise
+		// drivers that switch between equivalent quaternion representations.
+		s.rotation[0] = -std::cos(yaw / 2.0) * w;
+		s.rotation[1] = -std::cos(yaw / 2.0) * x;
+		s.rotation[2] = -std::sin(yaw / 2.0) * w;
+		s.rotation[3] = std::sin(yaw / 2.0) * x;
+		AppendSample(bytes, s);
+		AppendEnd(bytes, { 4, s.qpc, StartTime, 2 });
+		Playback player;
+		player.Open(SourceOf(bytes), bytes.size(), true);
+		std::vector<Playback::DevicePose> poses;
+		const auto shows = [&](double time, double expectedYaw) {
+			if (!player.Frame(time, poses))
+				return false;
+			const auto *pose = PoseOf(poses, 3);
+			if (!pose || !pose->tracked)
+				return false;
+			const auto &q = pose->rotation;
+			const double dot = std::cos(expectedYaw / 2.0) * (w * q[0] + x * q[1]) +
+				std::sin(expectedYaw / 2.0) * (w * q[2] - x * q[3]);
+			return std::abs(std::abs(dot) - 1.0) < 1e-10;
+		};
+		return shows(dt / 2.0, interpolate ? yaw / 2.0 : 0.0) && shows(dt, yaw);
+	};
+	check("playback: a 45 Hz turn with reversed or perpendicular angular velocity waits for the recorded pose",
+		plays(0.0, 1, -1.0, false) && plays(pi / 2.0, 0, 1.0, false), "");
+	check("playback: a tilted device's 45 Hz turn plays smoothly with driver-space or device-space rates",
+		plays(pi / 2.0, 1, 1.0, true) && plays(pi / 2.0, 2, -1.0, true), "");
+}
+
 void PlaybackScenarios(Check check)
 {
 	const std::string bytes = PlaybackRecording();
@@ -3226,6 +3273,7 @@ void RunPoseRecordingScenarios(Check check)
 	TriggerWatchScenarios(check);
 	PlaybackScenarios(check);
 	PlaybackTiming(check);
+	PlaybackTurnAt45Hz(check);
 	PlaybackMarks(check);
 	PlaybackCompact(check);
 	TextIsTranslated(check);

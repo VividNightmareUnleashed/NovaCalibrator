@@ -81,6 +81,18 @@ void Multiply(const double a[4], const double b[4], double out[4])
 	out[3] = a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0];
 }
 
+// Compare signed rotation vectors in driver space. A shortest-arc replay
+// cannot resolve an angular displacement beyond half a turn between reports.
+bool RatesExplainTurn(const double turn[3], const double a[3], const double b[3], double dt)
+{
+	double predicted[3];
+	for (int i = 0; i < 3; ++i)
+		predicted[i] = (0.5 * a[i] + 0.5 * b[i]) * dt;
+	const double angle = std::hypot(predicted[0], predicted[1], predicted[2]);
+	const double error = std::hypot(turn[0] - predicted[0], turn[1] - predicted[1], turn[2] - predicted[2]);
+	return angle < 3.141592653589793 && error <= (dt > 0.012 ? 0.022 + 0.15 * angle : 0.035 + angle);
+}
+
 // Only join healthy reports in the same space. A long interval needs closer
 // agreement with the reported motion, as on the hand's recorded 28 ms gap.
 bool CanInterpolate(const TimedSample &left, const TimedSample &right)
@@ -94,26 +106,36 @@ bool CanInterpolate(const TimedSample &left, const TimedSample &right)
 		!std::equal(a.worldFromDriverRotation, a.worldFromDriverRotation + 4, b.worldFromDriverRotation) ||
 		!std::equal(a.worldFromDriverTranslation, a.worldFromDriverTranslation + 3, b.worldFromDriverTranslation))
 		return false;
-	double qa[4], qb[4];
-	if (!Unit(a.rotation, qa) || !Unit(b.rotation, qb))
-		return false;
-	double dot = 0.0;
-	for (int i = 0; i < 4; ++i)
-		dot += qa[i] * qb[i];
-	const double turn = 2.0 * std::acos((std::min)(1.0, std::abs(dot)));
-	double error[3], travel[3], angular[3];
+	double error[3], travel[3];
 	for (int i = 0; i < 3; ++i)
 	{
 		travel[i] = (0.5 * a.velocity[i] + 0.5 * b.velocity[i]) * dt;
 		error[i] = b.position[i] - a.position[i] - travel[i];
-		angular[i] = (0.5 * a.angularVelocity[i] + 0.5 * b.angularVelocity[i]) * dt;
 	}
 	const double distance = std::hypot(travel[0], travel[1], travel[2]);
-	const double angle = std::hypot(angular[0], angular[1], angular[2]);
 	const bool longer = dt > 0.012;
-	return std::isfinite(distance) && std::isfinite(angle) &&
-		std::hypot(error[0], error[1], error[2]) <= (longer ? 0.0015 + 0.065 * distance : 0.005 + distance) &&
-		std::abs(turn - angle) <= (longer ? 0.022 + 0.15 * angle : 0.035 + angle);
+	if (!std::isfinite(distance) ||
+		!(std::hypot(error[0], error[1], error[2]) <= (longer ? 0.0015 + 0.065 * distance : 0.005 + distance)))
+		return false;
+
+	double qa[4], qb[4];
+	if (!Unit(a.rotation, qa) || !Unit(b.rotation, qb))
+		return false;
+	const double inverseA[4] = { qa[0], -qa[1], -qa[2], -qa[3] };
+	double delta[4];
+	Multiply(qb, inverseA, delta);
+	const double sine = std::hypot(delta[1], delta[2], delta[3]);
+	const double scale = sine > 0.0 ? std::copysign(2.0 * std::atan2(sine, std::abs(delta[0])) / sine, delta[0]) : 0.0;
+	const double turn[3] = { delta[1] * scale, delta[2] * scale, delta[3] * scale };
+	if (RatesExplainTurn(turn, a.angularVelocity, b.angularVelocity, dt))
+		return true;
+
+	// Recordings carry each driver's native rates, without a flag for the
+	// coordinate frame. Some drivers report rates along the device's axes.
+	double rateA[3], rateB[3];
+	Rotate(qa, a.angularVelocity, rateA);
+	Rotate(qb, b.angularVelocity, rateB);
+	return RatesExplainTurn(turn, rateA, rateB, dt);
 }
 
 // Seconds from a stretch's first sample to this one, never negative and never
