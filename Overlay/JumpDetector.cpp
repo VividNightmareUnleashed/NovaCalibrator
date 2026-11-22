@@ -804,9 +804,30 @@ void JumpDetector::TryAccept()
 			accepted.push_back(d);
 			lastAcceptTime = c0.t;
 			if (c0.catchUpShaped && agree.size() >= 2)
+			{
+				// Who confirmed it. A device whose own step came outside
+				// agreeWindow (a follow-up, or a lead) did not jump with the
+				// headset, and the line said it had: such a device is named
+				// with how far from the headset's step its own was.
+				std::string apart;
+				bool together = false;
+				for (const auto *a : agree)
+				{
+					if (a == &c0)
+						continue;
+					const double oLag = a->t - c0.t;
+					if (std::abs(oLag) <= config.agreeWindow)
+						together = true;
+					else
+						apart += Format("%sdevice %u %.1f s %s", apart.empty() ? "" : " and ", a->deviceId,
+							std::abs(oLag), oLag > 0.0 ? "later" : "earlier");
+				}
+				const std::string by = apart.empty() ? "devices that jumped with it" :
+					together ? "devices that jumped with it and by " + apart : apart;
 				notes.push_back(Format(
-					"pose discontinuity on device %u, shaped like a drift catch-up, confirmed by devices that jumped with it: %s",
-					c0.deviceId, StepCompanions(c0, now).c_str()));
+					"pose discontinuity on device %u, shaped like a drift catch-up, confirmed by %s: %s",
+					c0.deviceId, by.c_str(), StepCompanions(c0, now).c_str()));
+			}
 			// Discard this step's evidence: its headset candidates, each
 			// confirming device's steps up to the one it confirmed with (the same
 			// event in adjacent fit windows), and the follow-up each device that

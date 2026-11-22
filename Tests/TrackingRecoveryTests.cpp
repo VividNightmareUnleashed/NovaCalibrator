@@ -904,9 +904,11 @@ void RunTrackingRecoveryScenarios(void (*check)(const char *, bool, const char *
 	// devices whose own frames jumped with it: controllers that share the
 	// headset's correction take its catch-up too, self-tracked ones stay
 	// continuous. A 3 deg turn about the head at 91 s, the controllers 30 and
-	// 60 cm away either keeping their frame or taking the same turn.
+	// 60 cm away either keeping their frame or taking the same turn. A
+	// controller that takes the turn `follow` frames later confirms the step
+	// too, and the line then says that it stepped later, not with the headset.
 	{
-		auto run = [](bool shared, std::vector<std::string> &log)
+		auto run = [](bool shared, std::vector<std::string> &log, int follow = 0)
 		{
 			JumpDetector detector(QpcSeconds);
 			int count = 0;
@@ -927,6 +929,12 @@ void RunTrackingRecoveryScenarios(void (*check)(const char *, bool, const char *
 						// About the head, which stands on the vertical through the origin.
 						rotation = turn * rotation;
 						position = turn * position;
+					}
+					else if (id == 1 && follow > 0 && frame >= 9000 + follow)
+					{
+						const Eigen::Quaterniond late(Eigen::AngleAxisd(3.0 * questcal::Pi / 180.0, Eigen::Vector3d::UnitY()));
+						rotation = late * rotation;
+						position = late * position;
 					}
 					s.rotation = { rotation.w(), rotation.x(), rotation.y(), rotation.z() };
 					for (int k = 0; k < 3; ++k)
@@ -952,6 +960,12 @@ void RunTrackingRecoveryScenarios(void (*check)(const char *, bool, const char *
 			sharedCount == 1 && Has(shared,
 				"pose discontinuity on device 0, shaped like a drift catch-up, confirmed by devices that jumped with it: 2 other device(s) jumped with it, 0 stayed continuous"),
 			LastWith(shared, "drift catch-up").c_str());
+		std::vector<std::string> followed;
+		const int followedCount = run(false, followed, 500);
+		check("diagnostics: a drift catch-up a controller confirms later names it and the wait, not a jump with the headset",
+			followedCount == 1 && Has(followed,
+				"pose discontinuity on device 0, shaped like a drift catch-up, confirmed by device 1 5.0 s later: 0 other device(s) jumped with it, 2 stayed continuous"),
+			LastWith(followed, "drift catch-up").c_str());
 	}
 
 	// Logging only: once a session, the frame a device's angular velocity is
