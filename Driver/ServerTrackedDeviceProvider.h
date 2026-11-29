@@ -209,7 +209,7 @@ private:
 	// too few could be asked.
 	enum class Peers { Steady, Disturbed, Unknown };
 	Peers PeersNear(uint32_t id, const vr::DriverPose_t &pose, bool targetSpace, double now);
-	bool RecoveredAlone(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace, double now);
+	bool SteppedAlone(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace, double now);
 	void NotePeerMotion(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace, double now);
 	void ReadTrackingSystem(uint32_t id);
 	// Devices with a record, so the pass skips the rest without a lock.

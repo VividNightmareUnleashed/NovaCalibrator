@@ -95,17 +95,24 @@ recordings and the calibration get the pose as it came.
 
 - A correction the driver makes with no new pose time is let out over a
   tenth of a second, 2 cm of it at the most.
-- A tracker or controller whose tracking comes back with a correction of 2
-  to 15 cm has up to 8 cm of it held, when at least two devices of its own
-  tracking system within 1.25 m stayed where they were
-  (`ServerTrackedDeviceProvider::RecoveredAlone`). A peer that moves or
-  loses tracking in the next 25 ms takes the larger hold back. Peers that
-  could not be asked do neither.
+- A step that is a tracker's or controller's own has up to 8 cm held: one of
+  up to 15 cm that its velocities do not account for, made while its driver's
+  space stayed where it was and at least two devices of its own tracking
+  system within 1.25 m stayed where they were
+  (`ServerTrackedDeviceProvider::SteppedAlone`). It counts on a repeated pose
+  time over 2 cm and on a new one over 8 mm, whatever the tracking result at
+  its two ends: SteamVR's lighthouse driver reports a device that lost its
+  base stations for a moment as "calibrating in progress", and corrections as
+  large come in normal tracking. A peer that moves or loses tracking in the
+  next 25 ms takes the larger hold back, over about 10 ms. Peers that could
+  not be asked do neither. The larger hold is given once, and again a fifth
+  of a second later at the earliest, so a device that makes one such step
+  after another is not kept 8 cm behind through all of them.
 - A step on a new pose time that the velocities reported at its two ends do
   not account for is held, up to 4 cm, and let out over 25 ms. This acts
   only on a stream whose velocities have accounted for its movement
-  (`posefilter::TrustedVelocities`), on poses at most 27 ms apart, and not
-  across limited tracking.
+  (`posefilter::TrustedVelocities`), on poses at most 27 ms apart, and across
+  limited tracking only for a step that is the device's own (above).
   A jump that goes against what is held takes it back on any stream, even
   where nothing new would be held (velocities that are not trusted, limited
   tracking at one end, poses that arrived far apart, a step of more than

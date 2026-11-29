@@ -320,36 +320,51 @@ ServerTrackedDeviceProvider::Peers ServerTrackedDeviceProvider::PeersNear(uint32
 	return steady >= 2 ? Peers::Steady : Peers::Unknown;
 }
 
-// Whether `raw` is the correction a tracker or controller makes as its
-// tracking comes back, with its peers steady: the pose before it was valid
-// but out of range, this one has the same pose time and normal tracking, and
-// the driver's space did not move. Called under the device's pose mutex,
-// before its record takes this pose.
-bool ServerTrackedDeviceProvider::RecoveredAlone(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace,
+// Whether the step `raw` makes from the device's last pose is the device's
+// own: more than its reported velocities account for, with the driver's
+// space where it was and at least two peers near it steady. Such a step is a
+// correction of its tracking, whatever its tracking result says, and the
+// filter may hold more of it (posefilter::Apply's `alone`). On a repeated pose
+// time it counts over MaxHeldMeters, which the filter holds without asking;
+// on a new pose time over MotionNoiseMeters, the least it takes for a jump.
+// SteamVR's lighthouse driver reports a device that lost its base stations
+// for a moment as Calibrating_InProgress with a valid pose (5,042 such spells
+// on eight recorded devices in 85 minutes, and no out-of-range result), and
+// corrections as large come in normal tracking, so the result is not asked.
+// For RecoveryWatchSeconds after such a step a peer that moves takes the
+// larger hold back. Called under the device's pose mutex, before its record
+// takes this pose.
+bool ServerTrackedDeviceProvider::SteppedAlone(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace,
 	double now)
 {
 	using namespace questcal::posefilter;
-	if (!raw.poseIsValid || raw.result != vr::TrackingResult_Running_OK)
-		return false;
 	State &state = poseFilterStates[id];
 	const RuntimePoseRecord &last = runtimePoses[id];
-	const bool cameBack = last.seen && last.raw.poseIsValid &&
-		(last.raw.result == vr::TrackingResult_Calibrating_OutOfRange ||
-			last.raw.result == vr::TrackingResult_Running_OutOfRange) &&
-		state.primed && !state.captureIsPoseTime && now >= last.receivedAt && now - last.receivedAt <= PeerFreshSeconds &&
-		std::abs(now + raw.poseTimeOffset - state.poseTime) < SamePoseSeconds;
-	if (!cameBack)
+	bool counts = false;
+	if (raw.poseIsValid && last.seen && last.raw.poseIsValid && state.primed && !state.captureIsPoseTime &&
+		now >= last.receivedAt && now - last.receivedAt <= PeerFreshSeconds)
 	{
-		if (state.recoveryAllowance > 0.0 && now - state.recoveryTime < RecoveryWatchSeconds &&
-			PeersNear(id, raw, targetSpace, now) == Peers::Disturbed)
-			state.recoveryAllowance = 0.0;
-		return false;
+		const double sincePose = now + raw.poseTimeOffset - state.poseTime;
+		const bool again = std::abs(sincePose) < SamePoseSeconds;
+		if (again || (sincePose > 0.0 && sincePose <= MaxMotionInterval))
+		{
+			double unexplained[3];
+			for (int i = 0; i < 3; ++i)
+				unexplained[i] = raw.vecPosition[i] - last.raw.vecPosition[i] -
+					(again ? 0.0 : 0.5 * (last.raw.vecVelocity[i] + raw.vecVelocity[i]) * sincePose);
+			const double step = detail::Length3(unexplained);
+			counts = step > (again ? MaxHeldMeters : MotionNoiseMeters) && step <= MaxRecoveryStepMeters &&
+				Distance(raw.vecWorldFromDriverTranslation, last.raw.vecWorldFromDriverTranslation) < SameSpaceMeters &&
+				Turn(raw.qWorldFromDriverRotation, last.raw.qWorldFromDriverRotation) < SameSpaceRadians;
+		}
 	}
-	const double step = Distance(raw.vecPosition, last.raw.vecPosition);
-	return step > MaxHeldMeters && step <= MaxRecoveryStepMeters &&
-		Distance(raw.vecWorldFromDriverTranslation, last.raw.vecWorldFromDriverTranslation) < SameSpaceMeters &&
-		Turn(raw.qWorldFromDriverRotation, last.raw.qWorldFromDriverRotation) < SameSpaceRadians &&
-		PeersNear(id, raw, targetSpace, now) == Peers::Steady;
+	const bool watched = state.recoveryAllowance > 0.0 && now - state.recoveryTime < RecoveryWatchSeconds;
+	if (!counts && !watched)
+		return false;
+	const Peers peers = PeersNear(id, raw, targetSpace, now);
+	if (watched && peers == Peers::Disturbed)
+		WithdrawRecovery(state);
+	return counts && peers == Peers::Steady;
 }
 
 // Keeps the device's two positions for its peers. Under its pose mutex.
@@ -714,9 +729,9 @@ void ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 	// before the calibration moves it. The pose ring already has it raw.
 	const bool body = observeRecoveryPeers.load(std::memory_order_acquire) &&
 		(bodyDevices.load(std::memory_order_acquire) & (uint64_t{ 1 } << openVRID)) != 0;
-	const bool recovered = body && filter.releaseCorrections &&
-		RecoveredAlone(openVRID, raw, tf.control.enabled, nowSeconds);
-	questcal::driverfilter::Apply(filter, poseFilterStates[openVRID], nowSeconds, pose, recovered);
+	const bool alone = body && filter.releaseCorrections &&
+		SteppedAlone(openVRID, raw, tf.control.enabled, nowSeconds);
+	questcal::driverfilter::Apply(filter, poseFilterStates[openVRID], nowSeconds, pose, alone);
 	if (body)
 		NotePeerMotion(openVRID, raw, tf.control.enabled, nowSeconds);
 

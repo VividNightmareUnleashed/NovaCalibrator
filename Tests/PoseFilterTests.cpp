@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 // The pose filters of Driver/PoseFilter.h on made-up streams shaped like a
 // lighthouse device's: a new pose every 4 ms, most of them sent a second time
@@ -499,6 +500,59 @@ void JumpScenarios(Check check)
 		pair(0.06, 0.045, 0.2) == 0.045 && pair(Tick, 0.25, 0.3) == 0.25 && pair(Tick, 0.035, 0.2, false) == 0.035 &&
 			pair(Tick, 0.035, 0.2, true, false) == 0.035, "");
 
+	// The caller's word that the step is the device's own (nothing near it
+	// moved with it): the jump is judged whatever the tracking at its two ends,
+	// with SteamVR's own result for a device that lost its base stations, and
+	// held to the limits of a recovery.
+	const auto lone = [](State &state, double time, double position, bool normal, double offset = 0.0) {
+		vr::DriverPose_t pose{};
+		pose.poseIsValid = true;
+		pose.result = normal ? vr::TrackingResult_Running_OK : vr::TrackingResult_Calibrating_InProgress;
+		pose.qRotation.w = 1.0;
+		pose.poseTimeOffset = offset;
+		pose.vecPosition[0] = position;
+		questcal::driverfilter::Apply(Release(), state, time, pose, true);
+		return pose.vecPosition[0];
+	};
+	const auto lonePair = [&](double step, bool before, bool after) {
+		State state = trusted();
+		sample(state, 1.0, 0.0, 0.0, before);
+		return lone(state, 1.0 + Tick, step, after);
+	};
+	snprintf(detail, sizeof detail, "35 mm in limited tracking goes out %.3f mm; 120 mm goes out %.1f mm with the word "
+		"and %.1f mm without; 200 mm goes out %.1f mm", 1000.0 * lonePair(0.035, false, false),
+		1000.0 * lonePair(0.12, true, true), 1000.0 * pair(Tick, 0.12, 0.0), 1000.0 * lonePair(0.2, true, true));
+	check("pose filter: a jump that is the device's own is held in limited tracking too, to eight centimetres of up to fifteen",
+		std::abs(lonePair(0.035, false, false)) < 1e-10 && std::abs(lonePair(0.035, true, false)) < 1e-10 &&
+			std::abs(lonePair(0.035, false, true)) < 1e-10 && std::abs(lonePair(0.12, true, true) - 0.04) < 1e-10 &&
+			pair(Tick, 0.12, 0.0) == 0.12 && lonePair(0.2, true, true) == 0.2, detail);
+
+	// Those limits come once, and again only RecoveryAgainSeconds later: a
+	// device that makes one such step after another is not kept eight
+	// centimetres behind through all of them.
+	State twice = trusted();
+	sample(twice, 3.0, 0.0, 0.0);
+	const double firstHold = lone(twice, 3.0 + Tick, 0.12, true);
+	for (int i = 2; i <= 25; ++i)
+		sample(twice, 3.0 + i * Tick, 0.12, 0.0);
+	const double soon = lone(twice, 3.0 + 26 * Tick, 0.24, true);
+	for (int i = 27; i <= 75; ++i)
+		sample(twice, 3.0 + i * Tick, 0.24, 0.0);
+	const double afterWait = lone(twice, 3.0 + 76 * Tick, 0.36, true);
+	// The same for a correction on a repeated pose time.
+	State repeated = trusted();
+	sample(repeated, 5.0, 0.0, 0.0);
+	const double firstCorrection = lone(repeated, 5.0002, 0.06, true, -0.0002);
+	for (int i = 1; i <= 25; ++i)
+		sample(repeated, 5.0 + i * Tick, 0.06, 0.0);
+	const double soonCorrection = lone(repeated, 5.0 + 25 * Tick + 0.0002, 0.12, true, -0.0002);
+	snprintf(detail, sizeof detail, "jumps of 120 mm: %.1f mm behind at the first, %.1f mm 0.1 s later, %.1f mm 0.3 s "
+		"later; corrections of 60 mm: %.1f mm behind, then %.1f mm 0.1 s later", 1000.0 * (0.12 - firstHold),
+		1000.0 * (0.24 - soon), 1000.0 * (0.36 - afterWait), 1000.0 * (0.06 - firstCorrection), 1000.0 * (0.12 - soonCorrection));
+	check("pose filter: the larger limits are given once, and again a fifth of a second later",
+		std::abs(firstHold - 0.04) < 1e-10 && soon > 0.235 && std::abs(afterWait - 0.28) < 1e-6 &&
+			std::abs(firstCorrection) < 1e-10 && soonCorrection > 0.09 && soonCorrection < 0.1, detail);
+
 	// A jump, a correction after it at the same pose time, then tracking that
 	// gets worse: what is held goes on out with time.
 	State repeat = trusted();
@@ -973,8 +1027,12 @@ void DriverScenarios(Check check)
 	// with a peer that steps with it before or after (peerOrder), with peers
 	// of its own tracking system or of another, and with its next pose `next`
 	// later.
+	// `limited` is the tracking result the device has before it (normal
+	// tracking: the correction comes with no loss before it), and `later`
+	// takes its ten poses after the two.
 	const auto recovery = [&](int peerOrder, uint32_t last, double step, bool newTimestamp, bool sharedSpace = true,
-		double next = Tick) {
+		double next = Tick, vr::ETrackingResult limited = vr::TrackingResult_Calibrating_OutOfRange,
+		std::vector<double> *later = nullptr) {
 		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
 		protocol::SetRuntimeState plan;
 		plan.filterMask = uint64_t{1} << 3;
@@ -986,7 +1044,7 @@ void DriverScenarios(Check check)
 			pose.vecPosition[0] = x;
 			pose.poseTimeOffset = age;
 			if (lost)
-				pose.result = vr::TrackingResult_Calibrating_OutOfRange;
+				pose.result = limited;
 			driver->HandleDevicePoseUpdated(id, pose);
 			return pose.vecPosition[0];
 		};
@@ -1005,13 +1063,48 @@ void DriverScenarios(Check check)
 		const double first = send(3, at + 0.0002, step, false, newTimestamp ? 0.0 : -0.0002);
 		if (peerOrder > 0)
 			send(4, at + 0.0003, step, false, 0.0);
-		return std::make_pair(first, send(3, at + next, step, false, 0.0));
+		const double second = send(3, at + next, step, false, 0.0);
+		if (later)
+			for (int i = 1; i <= 10; ++i)
+				later->push_back(send(3, at + next + i * Tick, step, false, 0.0));
+		return std::make_pair(first, second);
 	};
 	const auto isolated = recovery(0, 13, 0.1036, false);
 	check("pose filter: a valid out-of-range recovery beside two steady trackers releases up to eight centimetres",
 		std::abs(isolated.first - 0.0236) < 1e-8 && isolated.second > isolated.first && isolated.second < 0.04, "");
-	check("pose filter: a peer step before or after the recovery withdraws the extra hold",
-		recovery(-1, 5, 0.1036, false).first > 0.08 && recovery(1, 5, 0.1036, false).second > 0.08, "");
+	// A peer that stepped before it leaves the ordinary hold. One that steps
+	// after it takes the extra hold back over a few poses: in one pose it was
+	// a step of 60 mm, which is the step the hold is there to remove.
+	std::vector<double> withdrawn;
+	const auto followed = recovery(1, 5, 0.1036, false, true, Tick, vr::TrackingResult_Calibrating_OutOfRange, &withdrawn);
+	double largestRelease = followed.second - followed.first;
+	bool onlyForward = followed.second > followed.first;
+	for (size_t i = 0; i < withdrawn.size(); ++i)
+	{
+		const double before = i == 0 ? followed.second : withdrawn[i - 1];
+		onlyForward = onlyForward && withdrawn[i] >= before;
+		if (withdrawn[i] - before > largestRelease)
+			largestRelease = withdrawn[i] - before;
+	}
+	snprintf(detail, sizeof detail, "%.1f mm behind at the recovery, %.1f mm a pose after the peer's step (%.1f mm with no "
+		"such step), %.1f mm 40 ms later; the largest release in one pose %.1f mm", (0.1036 - followed.first) * 1000.0,
+		(0.1036 - followed.second) * 1000.0, (0.1036 - isolated.second) * 1000.0, (0.1036 - withdrawn.back()) * 1000.0,
+		largestRelease * 1000.0);
+	check("pose filter: a peer step before the recovery leaves the ordinary hold, and one after it takes the extra hold back over a few poses",
+		recovery(-1, 5, 0.1036, false).first > 0.08 && followed.second > isolated.second + 0.005 && followed.second < 0.06 &&
+			onlyForward && largestRelease < 0.025 && withdrawn.back() > 0.08, detail);
+	// SteamVR's lighthouse driver calls a device that lost its base stations
+	// "calibrating in progress", and makes corrections as large in normal
+	// tracking: both are held as the out-of-range recovery is.
+	const double inProgress = recovery(0, 13, 0.1036, false, true, Tick, vr::TrackingResult_Calibrating_InProgress).first;
+	const double normalTracking = recovery(0, 13, 0.06, false, true, Tick, vr::TrackingResult_Running_OK).first;
+	const double normalSparse = recovery(0, 3, 0.06, false, true, Tick, vr::TrackingResult_Running_OK).first;
+	snprintf(detail, sizeof detail, "104 mm after \"calibrating in progress\" goes out %.1f mm; 60 mm in normal tracking "
+		"goes out %.2f mm beside steady trackers and %.1f mm with none", inProgress * 1000.0, normalTracking * 1000.0,
+		normalSparse * 1000.0);
+	check("pose filter: a correction beside two steady trackers is held as a recovery whatever the tracking result before it",
+		std::abs(inProgress - 0.0236) < 1e-8 && std::abs(normalTracking) < 1e-8 && std::abs(normalSparse - 0.04) < 1e-8,
+		detail);
 	// 25.1 ms on, the peers' poses are too old to count and the recovery is
 	// still watched: peers that say nothing are not peers that moved.
 	const auto unasked = recovery(0, 13, 0.1036, false, true, 0.0251);

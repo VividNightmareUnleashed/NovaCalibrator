@@ -126,13 +126,25 @@ constexpr double PoseTimeProofSeconds = 0.1;
 constexpr double MaxHeldMeters = 0.02;
 // The correction a device makes when its tracking comes back can be larger:
 // one recorded foot moved 104 mm at one pose time after half a second out
-// of range. The filter cannot tell that from the room moving, so only its
-// caller, which sees the other devices, asks for this limit (`recovered`).
+// of range. A device in normal tracking does it too: one recorded hand made
+// dozens of corrections of 2 to 15 cm in 85 minutes, and its jumps while its
+// tracking was limited were as large. The filter cannot tell that from the room
+// moving, so only its caller, which sees the other devices, asks for this
+// limit (`alone`), for a correction and for a jump on a new pose time alike.
 // The part over MaxHeldMeters goes out over RecoveryDecaySeconds, and a
 // correction over MaxRecoveryStepMeters is never held this far.
 constexpr double MaxRecoveryHeldMeters = 0.08;
 constexpr double MaxRecoveryStepMeters = 0.15;
 constexpr double RecoveryDecaySeconds = 0.045;
+// A caller that finds the device's peers moved too takes that larger limit
+// back (WithdrawRecovery). What it held goes out over this time: at once, it
+// was a step of up to 6 cm in one pose, which is the step the hold is for.
+constexpr double RecoveryWithdrawSeconds = 0.010;
+// The larger limit is given once, and again only this long after: a device
+// that finds its place again makes one correction after another for a third
+// of a second (recorded: 91 mm over 359 ms), and a limit renewed by each of
+// them kept the pose that far behind for all of it.
+constexpr double RecoveryAgainSeconds = 0.2;
 constexpr double MaxHeldRadians = 0.05;
 // A jump on a new pose time: the part of a step that the velocities reported
 // at its two ends do not account for. It counts over MotionNoiseMeters plus
@@ -195,6 +207,7 @@ struct State
 	// correction the caller called a recovery at the capture time recoveryTime.
 	double recoveryAllowance = 0.0;
 	double recoveryTime = 0.0;
+	bool recoveryWithdrawn = false;      // see RecoveryWithdrawSeconds
 	// The jumps on new pose times not let out yet.
 	double heldMotion[3] = { 0.0, 0.0, 0.0 };
 	// The smoothed pose.
@@ -320,7 +333,11 @@ inline void TakeBack(double held[3], double change[3])
 // nothing to what is held, but a jump in it still undoes what is held against
 // it: a driver that makes a jump and undoes it on a pose with limited tracking
 // would otherwise leave the pose on the far side by the whole hold.
-inline void HoldUnexplainedStep(State &state, const Pose &pose, double seconds, bool judged)
+// `alone` is the caller's word that nothing near the device moved with it:
+// the pair is then judged whatever its tracking. `larger` holds it to the
+// larger limits of a recovery. True when a jump was held to those.
+inline bool HoldUnexplainedStep(State &state, const Pose &pose, double seconds, bool judged, bool alone = false,
+	bool larger = false)
 {
 	double step[3], unexplained[3];
 	for (int i = 0; i < 3; ++i)
@@ -337,12 +354,12 @@ inline void HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 		state.velocityTrust += share * ((error <= ExplainedShare * travel ? 1.0 : 0.0) - state.velocityTrust);
 	}
 	if (!(error > MotionNoiseMeters + 0.5 * MotionAccelerationAllowance * seconds * seconds))
-		return;
+		return false;
 	// Fast movement leaves more: a velocity that is a little off is off by
 	// more meters. At rest the speeds cover nothing and the limit above decides.
 	const double meanSpeed = 0.5 * (Length3(state.rawVelocity) + Length3(pose.velocity));
 	if (error <= 3.0 * meanSpeed * seconds)
-		return;
+		return false;
 	// A jump, of any size: the part that goes against what is held undoes it.
 	TakeBack(state.heldPosition, unexplained);
 	TakeBack(state.heldMotion, unexplained);
@@ -351,11 +368,12 @@ inline void HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 	// hold back, above, asks none of that: a held jump is itself evidence
 	// against the velocities and can take the stream under TrustedVelocities,
 	// and the driver's undoing of it must still take the hold back.
-	if (!trusted || !judged || error > MaxMotionResidualMeters)
-		return;
+	if (!trusted || !(judged || alone) || error > (larger ? MaxRecoveryStepMeters : MaxMotionResidualMeters))
+		return false;
 	for (int i = 0; i < 3; ++i)
 		state.heldMotion[i] += unexplained[i];
-	LimitLength(state.heldMotion, MaxMotionHeldMeters);
+	LimitLength(state.heldMotion, larger ? MaxRecoveryHeldMeters : MaxMotionHeldMeters);
+	return larger;
 }
 
 // 1 - exp(-2 pi cutoff dt): how far a low-pass step moves to its input.
@@ -423,6 +441,15 @@ inline bool ClockProven(State &state, double captureSeconds, double driverTime)
 	return true;
 }
 
+// Takes the larger limit of a recovery back: the device's peers moved with it,
+// so the correction was not its own. The limit goes down over
+// RecoveryWithdrawSeconds, and what is held over it goes out with it.
+inline void WithdrawRecovery(State &state)
+{
+	if (state.recoveryAllowance > 0.0)
+		state.recoveryWithdrawn = true;
+}
+
 // Scales what the runtime predicts with. The add-on "OpenVR-SmoothTracking"
 // scales these three and leaves the linear acceleration alone.
 inline void ScalePrediction(Pose &pose, double scale)
@@ -440,11 +467,11 @@ inline void ScalePrediction(Pose &pose, double scale)
 // the sample arrived; `usable` is false for a device with no valid pose.
 // `settings` must have passed Usable(). `normalTracking` is false for a pose
 // the driver made without normal tracking: it is filtered as any other, but
-// no jump is measured to it or from it. `recovered` says that this pose is
-// the device's correction as its tracking comes back, and that nothing else
-// moved with it: see MaxRecoveryHeldMeters.
+// no jump is measured to it or from it. `alone` says that the step this pose
+// makes is the device's own, more than its velocities account for, and that
+// nothing near it moved with it: see MaxRecoveryHeldMeters.
 inline void Apply(State &state, const Settings &settings, double captureSeconds, bool usable, Pose &pose,
-	bool recovered = false, bool normalTracking = true)
+	bool alone = false, bool normalTracking = true)
 {
 	using namespace detail;
 	double rotation[4] = { pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3] };
@@ -536,8 +563,12 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 			state.heldTurn[i] *= keep;
 			state.heldMotion[i] *= keepJump;
 		}
-		state.recoveryAllowance *= std::exp(-sinceCapture / RecoveryDecaySeconds);
+		state.recoveryAllowance *= std::exp(-sinceCapture /
+			(state.recoveryWithdrawn ? RecoveryWithdrawSeconds : RecoveryDecaySeconds));
 		const double sincePose = poseTime - state.poseTime;
+		// See RecoveryAgainSeconds. A capture clock that went back starts the
+		// filter again, and with it this.
+		const bool larger = alone && !(captureSeconds - state.recoveryTime < RecoveryAgainSeconds);
 		if (again)
 		{
 			double correction[3] = { pose.position[0] - state.rawPosition[0], pose.position[1] - state.rawPosition[1],
@@ -550,15 +581,24 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 			TurnBetween(state.rawRotation, rotation, turn);
 			Multiply(held, turn, both);
 			Log(both, state.heldTurn);
-			if (recovered)
+			if (larger)
 			{
 				state.recoveryAllowance = MaxRecoveryHeldMeters - MaxHeldMeters;
 				state.recoveryTime = captureSeconds;
+				state.recoveryWithdrawn = false;
 			}
 		}
 		else if (sincePose > 0.0 && sincePose <= MaxMotionInterval)
-			HoldUnexplainedStep(state, pose, sincePose, state.motionReference && normalTracking &&
-				!state.captureIsPoseTime && sinceCapture <= MaxMotionArrivalGap);
+		{
+			const bool timed = !state.captureIsPoseTime && sinceCapture <= MaxMotionArrivalGap;
+			if (HoldUnexplainedStep(state, pose, sincePose, timed && state.motionReference && normalTracking,
+				timed && alone, timed && larger))
+			{
+				state.recoveryAllowance = MaxRecoveryHeldMeters - MaxHeldMeters;
+				state.recoveryTime = captureSeconds;
+				state.recoveryWithdrawn = false;
+			}
+		}
 		const double mostHeld = MaxHeldMeters + state.recoveryAllowance;
 		LimitLength(state.heldPosition, mostHeld);
 		LimitLength(state.heldTurn, MaxHeldRadians);
@@ -577,6 +617,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 	else
 	{
 		state.recoveryAllowance = 0.0;
+		state.recoveryWithdrawn = false;
 		for (int i = 0; i < 3; ++i)
 			state.heldPosition[i] = state.heldTurn[i] = state.heldMotion[i] = 0.0;
 	}
