@@ -131,20 +131,34 @@ constexpr double MaxHeldMeters = 0.02;
 // tracking was limited were as large. The filter cannot tell that from the room
 // moving, so only its caller, which sees the other devices, asks for this
 // limit (`alone`), for a correction and for a jump on a new pose time alike.
-// The part over MaxHeldMeters goes out over RecoveryDecaySeconds, and a
-// correction over MaxRecoveryStepMeters is never held this far.
-constexpr double MaxRecoveryHeldMeters = 0.08;
+// The whole of such a step is held, and of several one after another as much
+// as this: one recorded hand made three within 20 ms, 15 cm in all, and with
+// 8 cm held the rest went out as two steps of 14 and 19 mm. A correction over
+// MaxRecoveryStepMeters is never held this far. The limit stays for as long
+// as that much is held, and no longer.
+constexpr double MaxRecoveryHeldMeters = 0.15;
 constexpr double MaxRecoveryStepMeters = 0.15;
-constexpr double RecoveryDecaySeconds = 0.045;
 // A caller that finds the device's peers moved too takes that larger limit
 // back (WithdrawRecovery). What it held goes out over this time: at once, it
-// was a step of up to 6 cm in one pose, which is the step the hold is for.
-constexpr double RecoveryWithdrawSeconds = 0.010;
-// The larger limit is given once, and again only this long after: a device
-// that finds its place again makes one correction after another for a third
-// of a second (recorded: 91 mm over 359 ms), and a limit renewed by each of
-// them kept the pose that far behind for all of it.
-constexpr double RecoveryAgainSeconds = 0.2;
+// was a step of up to 13 cm in one pose, which is the step the hold is for.
+constexpr double RecoveryWithdrawSeconds = 0.030;
+// What is held goes out so that it is not seen. Up to ReleaseFloorSpeed it
+// goes out as fast as its own release time gives (a correction of a few
+// millimeters is out in a tenth of a second, as it always was). More than
+// that goes out at a speed that grows with how much is held, over
+// ReleaseStillSeconds for a device at rest, and with the device's own speed,
+// HideSpeedShare of it: a hand that moves at a meter a second takes 35 cm a
+// second more without it showing, and one at rest gives 8 cm back in a little
+// over a second. Let out over a tenth of a second, fastest first, the same 8 cm
+// was a slide of 80 cm a second with a corner at its start. The speed comes
+// in over ReleaseEaseSeconds after a jump was added, so the slide has no
+// corner either.
+constexpr double ReleaseFloorSpeed = 0.03;       // m/s
+constexpr double ReleaseStillSeconds = 1.0;
+constexpr double HideSpeedShare = 0.35;
+constexpr double ReleaseEaseSeconds = 0.1;
+// An addition to what is held over this much is a jump, which starts the ease.
+constexpr double HeldJumpMeters = 0.003;
 constexpr double MaxHeldRadians = 0.05;
 // A jump on a new pose time: the part of a step that the velocities reported
 // at its two ends do not account for. It counts over MotionNoiseMeters plus
@@ -208,6 +222,7 @@ struct State
 	double recoveryAllowance = 0.0;
 	double recoveryTime = 0.0;
 	bool recoveryWithdrawn = false;      // see RecoveryWithdrawSeconds
+	double heldSince = 0.0;              // the capture time at which a jump was last added to what is held
 	// The jumps on new pose times not let out yet.
 	double heldMotion[3] = { 0.0, 0.0, 0.0 };
 	// The smoothed pose.
@@ -343,9 +358,11 @@ inline void TakeBack(double held[3], double change[3])
 // would otherwise leave the pose on the far side by the whole hold.
 // `alone` is the caller's word that nothing near the device moved with it:
 // the pair is then judged whatever its tracking. `larger` holds it to the
-// larger limits of a recovery. True when a jump was held to those.
+// larger limits of a recovery. `most` is what may be held now when it is more
+// than the rule's own limit: a hold that was allowed is not cut by the next
+// small jump. True when a jump was held to the larger limits.
 inline bool HoldUnexplainedStep(State &state, const Pose &pose, double seconds, bool judged, bool alone = false,
-	bool larger = false)
+	bool larger = false, double most = 0.0)
 {
 	double step[3], unexplained[3];
 	for (int i = 0; i < 3; ++i)
@@ -380,8 +397,22 @@ inline bool HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 		return false;
 	for (int i = 0; i < 3; ++i)
 		state.heldMotion[i] += unexplained[i];
-	LimitLength(state.heldMotion, larger ? MaxRecoveryHeldMeters : MaxMotionHeldMeters);
+	LimitLength(state.heldMotion, larger ? MaxRecoveryHeldMeters : most > MaxMotionHeldMeters ? most : MaxMotionHeldMeters);
 	return larger;
+}
+
+// Lets a part of what is held out: what `seconds` of its release time give,
+// and no more than `most` meters.
+inline void LetOut(double held[3], double sinceCapture, double seconds, double most)
+{
+	const double length = Length3(held);
+	if (!(length > 0.0))
+		return;
+	double out = length * -std::expm1(-sinceCapture / seconds);
+	if (out > most)
+		out = most;
+	for (int i = 0; i < 3; ++i)
+		held[i] *= (length - out) / length;
 }
 
 // 1 - exp(-2 pi cutoff dt): how far a low-pass step moves to its input.
@@ -564,19 +595,30 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 	if (settings.releaseCorrections)
 	{
 		const double keep = std::exp(-sinceCapture / settings.releaseSeconds);
-		const double keepJump = std::exp(-sinceCapture / MotionReleaseSeconds);
 		for (int i = 0; i < 3; ++i)
-		{
-			state.heldPosition[i] *= keep;
 			state.heldTurn[i] *= keep;
-			state.heldMotion[i] *= keepJump;
-		}
-		state.recoveryAllowance *= std::exp(-sinceCapture /
-			(state.recoveryWithdrawn ? RecoveryWithdrawSeconds : RecoveryDecaySeconds));
+		// See ReleaseFloorSpeed. The speed is the device's reported one: the
+		// one worked out from its positions has the jump itself in it.
+		const double age = captureSeconds - state.heldSince;
+		const double eased = !(age < ReleaseEaseSeconds) ? 1.0 : !(age > 0.0) ? 0.0
+			: (age / ReleaseEaseSeconds) * (age / ReleaseEaseSeconds) * (3.0 - 2.0 * age / ReleaseEaseSeconds);
+		const double heldBefore[3] = { state.heldPosition[0] + state.heldMotion[0], state.heldPosition[1] + state.heldMotion[1],
+			state.heldPosition[2] + state.heldMotion[2] };
+		const double mostOut = (ReleaseFloorSpeed + eased * (Length3(heldBefore) / ReleaseStillSeconds +
+			HideSpeedShare * Length3(pose.velocity))) * sinceCapture;
+		LetOut(state.heldPosition, sinceCapture, settings.releaseSeconds, mostOut);
+		LetOut(state.heldMotion, sinceCapture, MotionReleaseSeconds, mostOut);
+		// The larger limit goes down with what is held, and at once when the
+		// caller took it back.
+		const double heldNow[3] = { state.heldPosition[0] + state.heldMotion[0], state.heldPosition[1] + state.heldMotion[1],
+			state.heldPosition[2] + state.heldMotion[2] };
+		const double over = Length3(heldNow) - MaxHeldMeters;
+		if (state.recoveryAllowance > over)
+			state.recoveryAllowance = over > 0.0 ? over : 0.0;
+		if (state.recoveryWithdrawn)
+			state.recoveryAllowance *= std::exp(-sinceCapture / RecoveryWithdrawSeconds);
 		const double sincePose = poseTime - state.poseTime;
-		// See RecoveryAgainSeconds. A capture clock that went back starts the
-		// filter again, and with it this.
-		const bool larger = alone && !(captureSeconds - state.recoveryTime < RecoveryAgainSeconds);
+		const bool larger = alone;
 		if (again)
 		{
 			double correction[3] = { pose.position[0] - state.rawPosition[0], pose.position[1] - state.rawPosition[1],
@@ -600,7 +642,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		{
 			const bool timed = !state.captureIsPoseTime && sinceCapture <= MaxMotionArrivalGap;
 			if (HoldUnexplainedStep(state, pose, sincePose, timed && state.motionReference && normalTracking,
-				timed && alone, timed && larger))
+				timed && alone, timed && larger, MaxHeldMeters + state.recoveryAllowance))
 			{
 				state.recoveryAllowance = MaxRecoveryHeldMeters - MaxHeldMeters;
 				state.recoveryTime = captureSeconds;
@@ -619,6 +661,8 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		double offset[3] = { state.heldPosition[0] + state.heldMotion[0], state.heldPosition[1] + state.heldMotion[1],
 			state.heldPosition[2] + state.heldMotion[2] };
 		LimitLength(offset, mostHeld > MaxMotionHeldMeters ? mostHeld : MaxMotionHeldMeters);
+		if (Length3(offset) - Length3(heldNow) > HeldJumpMeters)
+			state.heldSince = captureSeconds;
 		for (int i = 0; i < 3; ++i)
 			releasedPosition[i] -= offset[i];
 	}

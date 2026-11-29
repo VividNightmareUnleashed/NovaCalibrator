@@ -96,23 +96,22 @@ rate goes out as it came. "Soften jumps" does three things to a device the
 player picked, all to its position as its own driver made it. The pose ring,
 the recordings and the calibration get the pose as it came.
 
-- A correction the driver makes with no new pose time is let out over a
-  tenth of a second, 2 cm of it at the most.
-- A step that is a tracker's or controller's own has up to 8 cm held: one of
-  up to 15 cm that its velocities do not account for, made while its driver's
-  space stayed where it was and at least two devices of its own tracking
-  system within 1.25 m stayed where they were
-  (`ServerTrackedDeviceProvider::SteppedAlone`). It counts on a repeated pose
-  time over 2 cm and on a new one over 8 mm, whatever the tracking result at
-  its two ends: SteamVR's lighthouse driver reports a device that lost its
-  base stations for a moment as "calibrating in progress", and corrections as
-  large come in normal tracking. A peer that moves or loses tracking in the
-  next 25 ms takes the larger hold back, over about 10 ms. Peers that could
-  not be asked do neither. The larger hold is given once, and again a fifth
-  of a second later at the earliest, so a device that makes one such step
-  after another is not kept 8 cm behind through all of them.
+- A correction the driver makes with no new pose time is held, 2 cm of it at
+  the most.
+- A step that is a tracker's or controller's own is held whole: one of up to
+  15 cm that its velocities do not account for, made while its driver's space
+  stayed where it was and at least two devices of its own tracking system
+  within 1.25 m stayed where they were
+  (`ServerTrackedDeviceProvider::SteppedAlone`). It
+  counts on a repeated pose time over 2 cm and on a new one over 8 mm,
+  whatever the tracking result at its two ends: SteamVR's lighthouse driver
+  reports a device that lost its base stations for a moment as "calibrating
+  in progress", and corrections as large come in normal tracking. Several
+  such steps one after another are held to 15 cm in all. A peer that moves
+  or loses tracking in the next 25 ms takes the larger hold back, over about
+  30 ms. Peers that could not be asked do neither.
 - A step on a new pose time that the velocities reported at its two ends do
-  not account for is held, up to 4 cm, and let out over 25 ms. This acts
+  not account for is held, up to 4 cm. This acts
   only on a stream whose velocities have accounted for its movement
   (`posefilter::TrustedVelocities`), on poses at most 27 ms apart, and across
   limited tracking only for a step that is the device's own (above).
@@ -124,7 +123,12 @@ the recordings and the calibration get the pose as it came.
   undoes the jump: in both cases the pose would otherwise stay on the far
   side of the device by what is still held.
 
-What is held goes out with time whatever the stream does next.
+What is held goes out with time whatever the stream does next, and so that it
+is not seen (`posefilter::ReleaseFloorSpeed`). A few millimeters go out within
+a tenth of a second. More goes out at a speed that comes in over a tenth of a
+second and grows with how much is held and with the device's own reported
+speed: a device at rest gives 8 cm back in a little over a second, a hand
+that moves at a meter a second in about a fifth of one.
 
 A pose time that stands for 50 ms while poses keep coming is no clock, and
 the stream is read by its capture time from then on, which ends the first two

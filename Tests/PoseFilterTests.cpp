@@ -489,8 +489,21 @@ void JumpScenarios(Check check)
 	sample(hand, 1.0, 0.0, 0.56);
 	const double first = sample(hand, 1.004, 0.0306, 0.56);
 	const double later = sample(hand, 1.029, 0.0446, 0.56);
-	check("pose filter: a jump on a new pose time lets through what the velocities account for and lets the rest out with time",
-		std::abs(first - 0.00224) < 1e-10 && std::abs(0.0446 - later - (0.0306 - first) / std::exp(1.0)) < 1e-9, "");
+	// 25 ms on, little of the 28 mm is out: it goes out at a speed that comes in
+	// over a tenth of a second and grows with what is held and with the hand's
+	// own speed. The same jump of a hand at rest goes out slower still.
+	const double heldAtJump = 0.0306 - first;
+	const double ease = 0.025 / ReleaseEaseSeconds, eased = ease * ease * (3.0 - 2.0 * ease);
+	const double outMoving = (ReleaseFloorSpeed + eased * (heldAtJump / ReleaseStillSeconds + HideSpeedShare * 0.56)) * 0.025;
+	State restingHand = trusted();
+	sample(restingHand, 1.0, 0.0, 0.0);
+	const double restFirst = sample(restingHand, 1.004, 0.0306, 0.0);
+	const double restLater = sample(restingHand, 1.029, 0.0306, 0.0);
+	snprintf(detail, sizeof detail, "at the jump %.2f mm of 30.6 goes out; 25 ms later %.2f mm more at 0.56 m/s and %.2f mm at rest",
+		first * 1000.0, (heldAtJump - (0.0446 - later)) * 1000.0, (restLater - restFirst) * 1000.0);
+	check("pose filter: a jump on a new pose time lets through what the velocities account for and lets the rest out slowly, faster while the device moves",
+		std::abs(first - 0.00224) < 1e-10 && std::abs(0.0446 - later - (heldAtJump - outMoving)) < 1e-9 &&
+			std::abs(restFirst) < 1e-10 && restLater - restFirst > 0.0005 && restLater - restFirst < outMoving, detail);
 
 	bool follows = true;
 	for (double hz : { 45.0, 90.0, 250.0 })
@@ -562,14 +575,14 @@ void JumpScenarios(Check check)
 	snprintf(detail, sizeof detail, "35 mm in limited tracking goes out %.3f mm; 120 mm goes out %.1f mm with the word "
 		"and %.1f mm without; 200 mm goes out %.1f mm", 1000.0 * lonePair(0.035, false, false),
 		1000.0 * lonePair(0.12, true, true), 1000.0 * pair(Tick, 0.12, 0.0), 1000.0 * lonePair(0.2, true, true));
-	check("pose filter: a jump that is the device's own is held in limited tracking too, to eight centimetres of up to fifteen",
+	check("pose filter: a jump that is the device's own is held whole in limited tracking too, up to fifteen centimetres",
 		std::abs(lonePair(0.035, false, false)) < 1e-10 && std::abs(lonePair(0.035, true, false)) < 1e-10 &&
-			std::abs(lonePair(0.035, false, true)) < 1e-10 && std::abs(lonePair(0.12, true, true) - 0.04) < 1e-10 &&
+			std::abs(lonePair(0.035, false, true)) < 1e-10 && std::abs(lonePair(0.12, true, true)) < 1e-10 &&
 			pair(Tick, 0.12, 0.0) == 0.12 && lonePair(0.2, true, true) == 0.2, detail);
 
-	// Those limits come once, and again only RecoveryAgainSeconds later: a
-	// device that makes one such step after another is not kept eight
-	// centimetres behind through all of them.
+	// One such step after another: together they are held to fifteen
+	// centimetres, the rest of a step passes, and a later step does not cut
+	// what the earlier one was allowed.
 	State twice = trusted();
 	sample(twice, 3.0, 0.0, 0.0);
 	const double firstHold = lone(twice, 3.0 + Tick, 0.12, true);
@@ -589,9 +602,10 @@ void JumpScenarios(Check check)
 	snprintf(detail, sizeof detail, "jumps of 120 mm: %.1f mm behind at the first, %.1f mm 0.1 s later, %.1f mm 0.3 s "
 		"later; corrections of 60 mm: %.1f mm behind, then %.1f mm 0.1 s later", 1000.0 * (0.12 - firstHold),
 		1000.0 * (0.24 - soon), 1000.0 * (0.36 - afterWait), 1000.0 * (0.06 - firstCorrection), 1000.0 * (0.12 - soonCorrection));
-	check("pose filter: the larger limits are given once, and again a fifth of a second later",
-		std::abs(firstHold - 0.04) < 1e-10 && soon > 0.235 && std::abs(afterWait - 0.28) < 1e-6 &&
-			std::abs(firstCorrection) < 1e-10 && soonCorrection > 0.09 && soonCorrection < 0.1, detail);
+	check("pose filter: own steps one after another are held to fifteen centimetres in all",
+		std::abs(firstHold) < 1e-10 && std::abs(0.24 - soon - MaxRecoveryHeldMeters) < 1e-10 &&
+			std::abs(0.36 - afterWait - MaxRecoveryHeldMeters) < 1e-10 && std::abs(firstCorrection) < 1e-10 &&
+			0.12 - soonCorrection > 0.10 && 0.12 - soonCorrection < 0.12, detail);
 
 	// A jump, a correction after it at the same pose time, then tracking that
 	// gets worse: what is held goes on out with time.
@@ -601,13 +615,22 @@ void JumpScenarios(Check check)
 	const double sameTime = sample(repeat, 2.005, 0.075, 0.3, true, -0.001);
 	const double limited = sample(repeat, 2.008, 0.077, 0.3, false);
 	const double after = sample(repeat, 2.058, 0.092, 0.3, false);
-	const double left = MaxMotionHeldMeters * std::exp(-0.054 / MotionReleaseSeconds) + 0.015 * std::exp(-0.053 / 0.1);
-	snprintf(detail, sizeof detail, "held %.2f, %.2f and %.2f mm, then %.3f mm 50 ms later (%.3f mm by the two releases)",
+	// It all goes out while tracking stays limited: three seconds at rest.
+	double lastOut = 0.0;
+	bool onlyOut = true;
+	for (int i = 1; i <= 150; ++i)
+	{
+		const double out = sample(repeat, 2.058 + i * 0.02, 0.092, 0.0, false);
+		onlyOut = onlyOut && out >= (i == 1 ? after : lastOut) - 1e-12 && out <= 0.092 + 1e-12;
+		lastOut = out;
+	}
+	snprintf(detail, sizeof detail, "held %.2f, %.2f and %.2f mm, then %.3f mm 50 ms later and %.4f mm 3 s later",
 		(0.060 - newTime) * 1000.0, (0.075 - sameTime) * 1000.0, (0.077 - limited) * 1000.0, (0.092 - after) * 1000.0,
-		left * 1000.0);
+		(0.092 - lastOut) * 1000.0);
 	check("pose filter: a jump and a correction beside it share one limit, and limited tracking does not end the hold",
 		std::abs(0.060 - newTime - MaxMotionHeldMeters) < 1e-10 && std::abs(0.075 - sameTime - MaxMotionHeldMeters) < 1e-10 &&
-			std::abs(0.077 - limited - MaxMotionHeldMeters) < 1e-10 && std::abs(0.092 - after - left) < 1e-9, detail);
+			std::abs(0.077 - limited - MaxMotionHeldMeters) < 1e-10 && 0.092 - after > 0.03 &&
+			0.092 - after <= MaxMotionHeldMeters + 1e-12 && onlyOut && 0.092 - lastOut < 0.0005, detail);
 
 	// A jump that the driver undoes, in either order of the two kinds of
 	// change: the pose stays on its side of where the device is.
@@ -664,7 +687,7 @@ void JumpScenarios(Check check)
 		elsewhere * 1000.0);
 	check("pose filter: a jump or a recovery undone on a pose the rule does not judge is taken back, not left on the far side",
 		std::abs(heldJump) < 1e-10 && std::abs(undoneLimited) < 1e-10 && noEvidence && std::abs(stillLimited) < 1e-10 &&
-			std::abs(recoveredAt - (0.1036 - MaxRecoveryHeldMeters)) < 1e-10 && std::abs(lostAgain) < 1e-10 &&
+			std::abs(recoveredAt) < 1e-10 && std::abs(lostAgain) < 1e-10 &&
 			std::abs(elsewhere + 0.070) < 1e-10, detail);
 
 	// What a stream has to show. A jump before it has shown anything passes;
@@ -1110,11 +1133,11 @@ void DriverScenarios(Check check)
 		return std::make_pair(first, second);
 	};
 	const auto isolated = recovery(0, 13, 0.1036, false);
-	check("pose filter: a valid out-of-range recovery beside two steady trackers releases up to eight centimetres",
-		std::abs(isolated.first - 0.0236) < 1e-8 && isolated.second > isolated.first && isolated.second < 0.04, "");
+	check("pose filter: a valid out-of-range recovery beside two steady trackers is held whole and let out slowly",
+		std::abs(isolated.first) < 1e-8 && isolated.second > isolated.first && isolated.second < 0.001, "");
 	// A peer that stepped before it leaves the ordinary hold. One that steps
-	// after it takes the extra hold back over a few poses: in one pose it was
-	// a step of 60 mm, which is the step the hold is there to remove.
+	// after it takes the extra hold back over some poses: in one pose it was
+	// a step of 84 mm, which is the step the hold is there to remove.
 	std::vector<double> withdrawn;
 	const auto followed = recovery(1, 5, 0.1036, false, true, Tick, vr::TrackingResult_Calibrating_OutOfRange, &withdrawn);
 	double largestRelease = followed.second - followed.first;
@@ -1132,7 +1155,7 @@ void DriverScenarios(Check check)
 		largestRelease * 1000.0);
 	check("pose filter: a peer step before the recovery leaves the ordinary hold, and one after it takes the extra hold back over a few poses",
 		recovery(-1, 5, 0.1036, false).first > 0.08 && followed.second > isolated.second + 0.005 && followed.second < 0.06 &&
-			onlyForward && largestRelease < 0.025 && withdrawn.back() > 0.08, detail);
+			onlyForward && largestRelease < 0.012 && withdrawn.back() > 0.06, detail);
 	// SteamVR's lighthouse driver calls a device that lost its base stations
 	// "calibrating in progress", and makes corrections as large in normal
 	// tracking: both are held as the out-of-range recovery is.
@@ -1143,7 +1166,7 @@ void DriverScenarios(Check check)
 		"goes out %.2f mm beside steady trackers and %.1f mm with none", inProgress * 1000.0, normalTracking * 1000.0,
 		normalSparse * 1000.0);
 	check("pose filter: a correction beside two steady trackers is held as a recovery whatever the tracking result before it",
-		std::abs(inProgress - 0.0236) < 1e-8 && std::abs(normalTracking) < 1e-8 && std::abs(normalSparse - 0.04) < 1e-8,
+		std::abs(inProgress) < 1e-8 && std::abs(normalTracking) < 1e-8 && std::abs(normalSparse - 0.04) < 1e-8,
 		detail);
 	// 25.1 ms on, the peers' poses are too old to count and the recovery is
 	// still watched: peers that say nothing are not peers that moved.
