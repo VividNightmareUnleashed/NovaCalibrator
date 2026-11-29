@@ -89,9 +89,12 @@ A manual install has no installer to ask; the install readme gives the
 
 The filters are `Driver/PoseFilter.h`, which says what each one stands on and
 what it was measured against; `Overlay/PostProcessing.h` is the player's
-choice of them. "Soften jumps" does three things to a device the player
-picked, all to its position as its own driver made it. The pose ring, the
-recordings and the calibration get the pose as it came.
+choice of them. "One Euro" smooths a device's position and rotation, and the
+velocity that goes out with them: the runtime and the game carry the pose
+forward by it, so its noise is on the screen as much as the pose's. The turn
+rate goes out as it came. "Soften jumps" does three things to a device the
+player picked, all to its position as its own driver made it. The pose ring,
+the recordings and the calibration get the pose as it came.
 
 - A correction the driver makes with no new pose time is let out over a
   tenth of a second, 2 cm of it at the most.

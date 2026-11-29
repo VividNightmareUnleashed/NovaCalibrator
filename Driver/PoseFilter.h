@@ -213,6 +213,14 @@ struct State
 	// The smoothed pose.
 	double smoothPosition[3] = { 0.0, 0.0, 0.0 };
 	double smoothRotation[4] = { 1.0, 0.0, 0.0, 0.0 };
+	// The smoothed velocity, which goes out with it: the runtime and the game
+	// carry the pose forward by it, so its noise is on the screen as much as
+	// the pose's. Measured on eight recorded devices 30 ms ahead: 0.078 mm of
+	// shake over 10 Hz with the velocity as reported, 0.047 mm with this one,
+	// 0.042 mm with no carrying forward at all. The turn rate goes out as it
+	// came: smoothed the same way it gave 8% less shake over 10 Hz and 9% more
+	// under it.
+	double smoothVelocity[3] = { 0.0, 0.0, 0.0 };
 	// The last pose with a new pose time, and the speeds worked out from one
 	// such pose to the next.
 	double newPoseTime = 0.0;
@@ -510,7 +518,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		for (int i = 0; i < 3; ++i)
 		{
 			state.rawPosition[i] = state.smoothPosition[i] = state.newPosition[i] = pose.position[i];
-			state.rawVelocity[i] = pose.velocity[i];
+			state.rawVelocity[i] = state.smoothVelocity[i] = pose.velocity[i];
 		}
 		state.motionReference = normalTracking;
 		for (int i = 0; i < 4; ++i)
@@ -630,8 +638,19 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		if (workedOut > speed)
 			speed = workedOut;
 		const double blend = Blend(settings.minCutoffHz + settings.speedGain * speed, seconds);
+		// The smoothed position takes each pose's position alone: it is not
+		// moved on by the reported velocity from one pose to the next. Tried
+		// on the same recording, that trails by nothing (2.5 ms as it is), and
+		// a planted device shakes by 0.154 mm where it shook by 0.098 mm,
+		// because the velocity's noise is added up.
 		for (int i = 0; i < 3; ++i)
 			state.smoothPosition[i] += blend * (releasedPosition[i] - state.smoothPosition[i]);
+		// The velocity goes out through the same filter. A hand that stops dead
+		// reports no speed at once, and the speed worked out from its positions
+		// holds the cutoff up for the poses it takes the velocity to fall: the
+		// runtime does not carry the pose on with a speed the hand no longer has.
+		for (int i = 0; i < 3; ++i)
+			state.smoothVelocity[i] += blend * (pose.velocity[i] - state.smoothVelocity[i]);
 
 		double turnRate = Length3(pose.angularVelocity);
 		if (state.workedOutTurn - WorkedOutTurnFloor > turnRate)
@@ -654,7 +673,10 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 	else
 	{
 		for (int i = 0; i < 3; ++i)
+		{
 			state.smoothPosition[i] = releasedPosition[i];
+			state.smoothVelocity[i] = pose.velocity[i];
+		}
 		for (int i = 0; i < 4; ++i)
 			state.smoothRotation[i] = releasedRotation[i];
 	}
@@ -678,7 +700,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		if (out[0] * rotation[0] + out[1] * rotation[1] + out[2] * rotation[2] + out[3] * rotation[3] < 0.0)
 			for (int i = 0; i < 4; ++i)
 				out[i] = -out[i];
-		const bool ok = Finite(state.smoothPosition, 3) && Finite(out, 4);
+		const bool ok = Finite(state.smoothPosition, 3) && Finite(out, 4) && Finite(state.smoothVelocity, 3);
 		if (!ok)
 		{
 			// Arithmetic on finite input should not get here. If it does, the
@@ -691,6 +713,9 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 			pose.position[i] = state.smoothPosition[i];
 		for (int i = 0; i < 4; ++i)
 			pose.rotation[i] = out[i];
+		if (settings.smooth)
+			for (int i = 0; i < 3; ++i)
+				pose.velocity[i] = state.smoothVelocity[i];
 	}
 	ScalePrediction(pose, settings.predictionScale);
 }

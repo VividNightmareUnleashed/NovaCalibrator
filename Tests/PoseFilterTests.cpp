@@ -342,6 +342,46 @@ void SmoothingScenarios(Check check)
 		stopped, notYet, !back, 1000.0 * heldAgain, coarse.captureIsPoseTime);
 	check("pose filter: a device whose data was late for a moment gets its pose time back, and a clock that stands does not",
 		stopped && notYet && back && heldAgain < 0.0002 && coarse.captureIsPoseTime, detail);
+
+	// The velocity goes out through the same filter as the pose: the runtime
+	// carries the pose forward by it. The turn rate goes out as it came.
+	Stream shaken;
+	shaken.settings = Smooth(1.0, 160.0);
+	Noise shake{ 5u };
+	double rawSum = 0.0, outSum = 0.0;
+	bool turnAsItCame = true;
+	Pose quiet;
+	for (int i = 0; i < 2500; ++i)
+	{
+		quiet.velocity[0] = 0.004 * shake.Next();
+		quiet.angularVelocity[2] = 0.05 * shake.Next();
+		const Pose out = shaken.New(quiet);
+		turnAsItCame = turnAsItCame && out.angularVelocity[2] == quiet.angularVelocity[2];
+		if (i >= 500)
+		{
+			rawSum += quiet.velocity[0] * quiet.velocity[0];
+			outSum += out.velocity[0] * out.velocity[0];
+		}
+	}
+	const double velocityLeft = std::sqrt(outSum / rawSum);
+	Stream cruise;
+	cruise.settings = Smooth(1.0, 160.0);
+	Trail(cruise, 1.0);
+	Pose moving;
+	moving.velocity[0] = 1.0;
+	moving.position[0] = Tick * 1500;
+	const double cruising = cruise.New(moving).velocity[0];
+	// Then it stops dead: no speed is reported from this pose on.
+	Pose halted = moving;
+	halted.velocity[0] = 0.0;
+	const double atStop = cruise.New(halted).velocity[0];
+	cruise.New(halted);
+	const double afterStop = cruise.New(halted).velocity[0];
+	snprintf(detail, sizeof detail, "%.0f%% of the velocity's shake left at rest; %.9f m/s out at a steady 1 m/s; "
+		"%.4f m/s one pose after a dead stop and %.5f m/s two poses later", 100.0 * velocityLeft, cruising, atStop, afterStop);
+	check("pose filter: the velocity that goes out shakes less at rest, is exact at a steady speed and stops with the device",
+		velocityLeft < 0.25 && std::fabs(cruising - 1.0) < 1.0e-9 && atStop >= 0.0 && atStop < 0.03 && afterStop >= 0.0 &&
+			afterStop < 0.002 && turnAsItCame, detail);
 }
 
 void ReleaseScenarios(Check check)
