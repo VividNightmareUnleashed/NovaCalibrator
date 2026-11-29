@@ -137,6 +137,7 @@ Every record starts with the same three bytes:
 | 10 | mark | 21 to 276 |
 | 11 | samples | Version 2 only. 3 to 65535 |
 | 12 | sync | Version 2 only. 0 |
+| 13 | frame | 68 |
 
 Kinds 11 and 12 are in "Compact samples". In a version 1 file they are kinds
 the format does not know.
@@ -253,8 +254,9 @@ Recording goes on here.
 | trigger | string | Empty for cause 1. For a clip, the name of the mark that started it |
 
 A resume is followed by a device record for every device, a model record for
-each device that has a model and the alignment records in use, so the stretch
-behind it can be read by itself.
+each device that has a model, the alignment records in use and a frame record
+for each device the file has named one for, so the stretch behind it can be
+read by itself.
 
 #### 8: alignment
 
@@ -275,13 +277,16 @@ For a sample of a device in that system, with `p` the sample's position put in
 its world (world-from-driver rotation times position, plus world-from-driver
 translation), the position SteamVR showed is `rotation * (scale * p) +
 translation` while `applied` is 1, and `p` while it is 0 or before the first
-alignment record for the system. A device of another system is at `p`.
+alignment record for the system. A device of another system is at `p`. A
+device that has a frame correction (kind 13) gets that first: `p` is then the
+corrected position.
 
 The recorder writes one at each start and each resume when it knows the
 calibration, and one when a value changes. This is the calibration of the
-profile in use; the finer corrections Nova Calibrator makes on top of it
-(field anchors, a tracker's own frame corrections) are not in the file. A
-reader that does not know kind 8 skips it, as any unknown kind.
+profile in use. A device's own frame correction is a record of its own (kind
+13); the finer corrections Nova Calibrator makes on top of the calibration
+(field anchors) are not in the file. A reader that does not know kind 8 skips
+it, as any unknown kind.
 
 #### 9: model
 
@@ -328,6 +333,51 @@ file is near its moment and not exact (the recorder writes it behind the
 samples it had fetched): use the count. A full recording has a mark record at
 each such moment; in a recording of clips the first mark of a clip is also the
 trigger its resume record names. A reader that does not know kind 10 skips it.
+
+#### 13: frame
+
+The correction Nova Calibrator gives one device's own frame from here on, in
+front of the alignment of the device's tracking system. 68 bytes. The samples
+are never changed by it.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| count | i64 | The count when Nova Calibrator had the correction. For one that is stated again at a start, a resume or a clip, the count of that start |
+| device id | u32 | The device, as in its device entry |
+| rotation | 4 f64 | w, x, y, z |
+| translation | 3 f64 | Meters |
+
+SteamVR's lighthouse driver gives each device a frame of its own, the
+world-from-driver transform of its samples, and moves that frame when it
+places a base station again. The device's samples then put it somewhere else,
+though it did not move. Nova Calibrator answers each such move with a
+correction that cancels it, so that the calibration, which was made in the
+frame from before the move, still holds.
+
+For a sample of the device, with `p` the sample's position put in its world,
+the corrected position is `q = rotation * p + translation`. While the
+alignment record of the device's tracking system has `applied` 1, the
+position SteamVR showed is that alignment of `q`: `alignment rotation *
+(alignment scale * q) + alignment translation`. While it has `applied` 0, and
+while the system has no alignment record, the correction is not in use and
+the position is `p`. A device that no frame record names has no correction:
+rotation 1 0 0 0 and no translation. The newest record for an id holds.
+
+The recorder writes one when a device's correction changes, also when it
+changes to none. At each start and each resume, behind the alignment records,
+it writes one for each device the file has named one for since the recording
+began; a new recording names the devices whose correction is not none.
+
+The correction for a move comes some tens of milliseconds after the move,
+because Nova Calibrator has to see the move first. The record's count is that
+moment, and its place in the file is behind the samples the recorder had
+fetched by then. The driver of a Nova Calibrator that writes this record
+keeps a tracker or a controller in normal tracking where it was for that
+time, a quarter of a second at most, so SteamVR showed no step. A reader that
+wants that picture uses a frame record from the device's last change of
+world-from-driver transform in front of it, when that change is at most a
+quarter of a second before the record's count. A reader that does not know
+kind 13 skips it.
 
 ## Compact samples
 
@@ -607,7 +657,7 @@ clip:
 
 ```
 resume, cause 2, with the mark's name    count: where the clip's data begins
-device, model and alignment records      everything known at that count
+device, model, alignment, frame records  everything known at that count
 the records that waited in memory        samples, gaps, boundaries, changes
 mark                                     the moment itself
 records as they arrive
@@ -672,7 +722,7 @@ one step, as a new recording replaces an old one. The second file is:
 
 ```
 header                                   start count and time: the cut
-device, model and alignment records      everything the dropped part said
+device, model, alignment, frame records  everything the dropped part said
 the old file's records from the cut on   byte for byte
 ```
 
@@ -745,6 +795,7 @@ resume after sample K: cause N, trigger "TEXT", count C, time T us
 alignment after sample K: system "S", applied N, count C, rotation W X Y Z, translation X Y Z, scale S
 model after sample K: device ID, render model "NAME"
 mark after sample K: name "NAME", device ID, count C, time T us
+frame after sample K: device ID, count C, rotation W X Y Z, translation X Y Z
 end after sample K: reason N, count C, time T us, samples S
 sync after sample K                                                         (version 2 only)
 unknown record after sample K: kind N, B bytes
@@ -766,7 +817,7 @@ refused has the first line and then `file: not a recording`.
 
 ## The reference recordings
 
-`Tests/recordings/` holds eight small recordings made from fixed input
+`Tests/recordings/` holds nine small recordings made from fixed input
 (`Tests/ReferenceRecordings.h`), each with its listing.
 `tools/check-recording-readers.ps1` compiles the C++ reader by itself and
 compares both readers' listings with them. It also writes each of them again
@@ -783,6 +834,7 @@ readers print one listing for the result:
 | `alignment` | An alignment record and a model record at the start, and a second alignment record, not applied, after 20 samples |
 | `clips` | A pause with cause 2 behind the header, then two clips: each a resume with its trigger, every device, the samples from before its mark, the mark and the samples after it. The second has a mark about device 3 and the player's own |
 | `compact` | Format version 2. 318 samples, 305 of them in blocks: a headset of single-precision numbers (one pose time offset that is none), a tracker whose pose time stays and goes on by its period, once by two periods, and a tracker whose offset never changes. One state change, one exact repeat, a moved driver frame, a tracker pose of single-precision numbers, and two poses that fit no block (too far away, not a number), each with the whole sample behind it. A gap that a sync follows, because three seconds pass; a mark; a pause and a resume with whole samples behind it; an end record |
+| `frame-corrections` | An alignment record and one tracker's frame record at the start. The trackers' driver frame moves between two poses, and a frame record for each tracker follows two poses later that cancels the move. A third frame record gives the first tracker no correction again |
 
 The harness fails when the generator no longer makes these exact bytes, so a
 change to the layout cannot be made without a change here. A change that a

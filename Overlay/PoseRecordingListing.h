@@ -190,6 +190,13 @@ inline std::string Listing(std::istream &in)
 			out += "mark" + after + "name \"" + record.mark.name + "\", device " + Unsigned(record.mark.deviceId) +
 				", count " + Number(record.mark.qpc) + ", time " + Number(record.mark.unixMicroseconds) + " us\n";
 			break;
+		case KindFrame:
+			out += "frame" + after + "device " + Unsigned(record.frame.deviceId) + ", count " + Number(record.frame.qpc) +
+				", rotation " + Real(record.frame.rotation[0]) + " " + Real(record.frame.rotation[1]) + " " +
+				Real(record.frame.rotation[2]) + " " + Real(record.frame.rotation[3]) + ", translation " +
+				Real(record.frame.translation[0]) + " " + Real(record.frame.translation[1]) + " " +
+				Real(record.frame.translation[2]) + "\n";
+			break;
 		default:
 			unknown();
 			break;

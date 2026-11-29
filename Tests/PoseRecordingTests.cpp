@@ -212,7 +212,7 @@ std::string KindsOf(const std::vector<Record> &records)
 			: record.kind == KindDevice ? 'D' : record.kind == KindEnd ? 'E' : record.kind == KindPause ? 'P'
 			: record.kind == KindResume ? 'R' : record.kind == KindAlignment ? 'A' : record.kind == KindModel ? 'M'
 			: record.kind == KindMark ? 'K' : record.kind == KindSamples && !record.samples.empty() ? 'C'
-			: record.kind == KindSync ? 'Y' : '?';
+			: record.kind == KindSync ? 'Y' : record.kind == KindFrame ? 'F' : '?';
 	return kinds;
 }
 
@@ -287,6 +287,14 @@ void FormatRoundTrip(Check check)
 	const Pause pause{ 1, 987654355012, 1794230000500000 };
 	const Resume resume{ 2, 987654357012, 1794230000700000, "a trigger" };
 	const End end{ static_cast<uint8_t>(EndReason::SteamVrQuit), 987654361012, -1, 2 };
+	// A frame correction keeps its bits as a sample does.
+	FrameCorrection frame;
+	frame.qpc = -987654359012;
+	frame.deviceId = 63;
+	frame.rotation[0] = -0.0;
+	frame.rotation[3] = FromBits(0x7FF8DEADBEEF0002ull);
+	frame.translation[1] = 1.0 / 3.0;
+	frame.translation[2] = -DBL_MAX;
 
 	std::string file;
 	AppendHeader(file, header);
@@ -297,6 +305,7 @@ void FormatRoundTrip(Check check)
 	AppendPause(file, pause);
 	AppendResume(file, resume);
 	AppendSample(file, plain);
+	AppendFrame(file, frame);
 	AppendEnd(file, end);
 
 	const ReadBack back = ReadBytes(file);
@@ -304,7 +313,7 @@ void FormatRoundTrip(Check check)
 		back.header.qpcFrequency == header.qpcFrequency && back.header.startQpc == header.startQpc &&
 		back.header.startUnixMicroseconds == header.startUnixMicroseconds && back.header.writer == header.writer &&
 		back.header.devices == header.devices;
-	const bool shape = KindsOf(back.records) == "SGBDPRSE" && back.end == Reader::Next::EndOfFile &&
+	const bool shape = KindsOf(back.records) == "SGBDPRSFE" && back.end == Reader::Next::EndOfFile &&
 		back.bytes == file.size() && back.error.empty();
 	bool samplesSame = false, edgesKept = false, othersSame = false, writesBack = false;
 	if (shape)
@@ -320,14 +329,16 @@ void FormatRoundTrip(Check check)
 			Bits(read.rotation[1]) == 0 && Bits(read.velocity[0]) == 0x8000000000000000ull &&
 			std::isnan(read.velocity[1]) && read.worldFromDriverTranslation[2] == 4.9e-324;
 		const Record &g = back.records[1], &b = back.records[2], &d = back.records[3], &p = back.records[4],
-			&r = back.records[5], &e = back.records[7];
+			&r = back.records[5], &f = back.records[7], &e = back.records[8];
 		othersSame = g.gap.qpc == gap.qpc && g.gap.lost == gap.lost && g.gap.holeSize == gap.holeSize &&
 			b.boundary.qpc == boundary.qpc && b.boundary.streamBoundaries == boundary.streamBoundaries &&
 			d.device == late && p.pause.cause == pause.cause && p.pause.qpc == pause.qpc &&
 			p.pause.unixMicroseconds == pause.unixMicroseconds && r.resume.cause == resume.cause &&
 			r.resume.qpc == resume.qpc && r.resume.unixMicroseconds == resume.unixMicroseconds &&
 			r.resume.trigger == resume.trigger && e.end.reason == end.reason && e.end.qpc == end.qpc &&
-			e.end.unixMicroseconds == end.unixMicroseconds && e.end.samples == end.samples;
+			e.end.unixMicroseconds == end.unixMicroseconds && e.end.samples == end.samples &&
+			f.frame.qpc == frame.qpc && f.frame.SameValues(frame) &&
+			Bits(f.frame.rotation[0]) == 0x8000000000000000ull && Bits(f.frame.rotation[3]) == 0x7FF8DEADBEEF0002ull;
 		std::string again;
 		AppendHeader(again, back.header);
 		for (const Record &record : back.records)
@@ -490,6 +501,8 @@ void Refusals(Check check)
 	sized("a short end", KindEnd, EndPayloadBytes - 1);
 	sized("a long pause", KindPause, PausePayloadBytes + 1);
 	sized("a resume with no trigger string", KindResume, 17);
+	sized("a short frame correction", KindFrame, FramePayloadBytes - 1);
+	sized("a long frame correction", KindFrame, FramePayloadBytes + 1);
 	std::string resume;
 	AppendResume(resume, { 1, 5, 6, "abc" });
 	bad = resume.substr(0, 1);
@@ -581,7 +594,8 @@ void ReferenceRecordings(Check check)
 	};
 	const auto has = [](const std::string &text, const char *line) { return text.find(line) != std::string::npos; };
 	const std::string clean = listingOf(0), holes = listingOf(1), paused = listingOf(2), cut = listingOf(3),
-		newer = listingOf(4), aligned = listingOf(5), clips = listingOf(6), compact = listingOf(7);
+		newer = listingOf(4), aligned = listingOf(5), clips = listingOf(6), compact = listingOf(7),
+		framed = listingOf(8);
 	// The compact recording: whole samples at its start, behind its sync and
 	// behind its resume, and where a pose fits no block; the rest in blocks.
 	const bool saidCompact = has(compact, "novapose listing 2\nformat: version 2, mode 2\n"
@@ -616,7 +630,13 @@ void ReferenceRecordings(Check check)
 		has(clips, "resume after sample 30: cause 2, trigger \"tracking-lost\", ") &&
 		has(clips, "mark after sample 45: name \"tracking-lost\", device 3, ") &&
 		has(clips, "mark after sample 50: name \"player\", device 4294967295, ") && has(clips, "samples: 55\n") &&
-		has(clips, "\nfile: complete\n");
+		has(clips, "\nfile: complete\n") &&
+		has(framed, "frame after sample 0: device 3, count 5000000000, rotation 0.5 0.5 0.5 0.5, "
+			"translation 0.25 -0.125 0.5\n") &&
+		has(framed, "frame after sample 12: device 3, ") && has(framed, ", translation 0.25 -0.125 0.25\n") &&
+		has(framed, "frame after sample 12: device 5, ") && has(framed, ", rotation 1 0 0 0, translation 0 -0.25 0\n") &&
+		has(framed, "frame after sample 20: device 3, ") && has(framed, ", rotation 1 0 0 0, translation 0 0 0\n") &&
+		has(framed, "samples: 30\n") && has(framed, "\nfile: complete\n");
 	check("pose recording: a listing says what a correct reader finds in each reference recording", said,
 		said ? "" : clean.c_str());
 }
@@ -1729,6 +1749,15 @@ Alignment QuarterTurn(bool applied, double shift)
 	return alignment;
 }
 
+// A device's own frame correction: no turn, and a shift along x (none for 0).
+FrameCorrection Shifted(uint32_t id, double shift)
+{
+	FrameCorrection frame;
+	frame.deviceId = id;
+	frame.translation[0] = shift;
+	return frame;
+}
+
 void RecorderAlignment(Check check)
 {
 	TempFolder folder;
@@ -1770,6 +1799,66 @@ void RecorderAlignment(Check check)
 		static_cast<int>(back.end), back.error.c_str());
 	check("pose recorder: the calibration in use is a record at each start and when it changes, and no sample changes",
 		values, detail);
+}
+
+void RecorderFrames(Check check)
+{
+	using Start = PoseRecorder::StartResult;
+	char detail[200];
+	{
+		TempFolder folder;
+		Feed feed;
+		PoseRecorder recorder;
+		// The tracker has one before the start. The headset has none, and a
+		// device that has none is not named.
+		recorder.SetFrames({ Shifted(0, 0.0), Shifted(3, 0.25) });
+		bool reached = recorder.Start(feed.hub, folder.Dir(), "test writer", { Headset(), Tracker() }, TestLimits()) ==
+			Start::Started;
+		feed.Send(3);
+		reached = reached && WaitForSamples(recorder, 1);
+		// The same again is no news. A new value is, and so is none after one.
+		recorder.SetFrames({ Shifted(0, 0.0), Shifted(3, 0.25) });
+		uint64_t before = recorder.GetProgress().bytes;
+		recorder.SetFrames({ Shifted(0, 0.0), Shifted(3, 0.5) });
+		reached = reached && WaitFor([&] { return recorder.GetProgress().bytes > before; });
+		feed.Send(3);
+		reached = reached && WaitForSamples(recorder, 2);
+		before = recorder.GetProgress().bytes;
+		recorder.SetFrames({ Shifted(3, 0.0) });
+		reached = reached && WaitFor([&] { return recorder.GetProgress().bytes > before; });
+		recorder.RequestPause();
+		PoseRecorder::Finished finished;
+		bool closed = Finish(recorder, finished);
+		// The next stretch states it again, none too: a reader that kept the
+		// first stretch's and a reader that starts here then agree.
+		reached = reached && recorder.Start(feed.hub, folder.Dir(), "test writer", { Headset(), Tracker() }, TestLimits()) ==
+			Start::Resumed;
+		feed.Send(3);
+		reached = reached && WaitForSamples(recorder, 3);
+		recorder.RequestPause();
+		closed = Finish(recorder, finished) && closed;
+		const ReadBack back = ReadBytes(FileContents(folder.File()));
+		const std::string kinds = KindsOf(back.records);
+		const bool shape = reached && closed && back.end == Reader::Next::EndOfFile && kinds == "FSFSFPRDDFSP";
+		const bool values = shape && back.records[0].frame.SameValues(Shifted(3, 0.25)) &&
+			back.records[0].frame.qpc == back.header.startQpc && back.records[2].frame.SameValues(Shifted(3, 0.5)) &&
+			back.records[2].frame.qpc >= back.header.startQpc && back.records[4].frame.SameValues(Shifted(3, 0.0)) &&
+			back.records[4].frame.qpc >= back.records[2].frame.qpc && back.records[9].frame.SameValues(Shifted(3, 0.0)) &&
+			back.records[9].frame.qpc == back.records[6].resume.qpc && SamplesAre(back, feed.sent);
+		// A new recording has named none yet: the tracker, with none, is not named.
+		recorder.Forget();
+		bool fresh = recorder.Start(feed.hub, folder.Dir(), "test writer", { Headset(), Tracker() }, TestLimits()) ==
+			Start::Started;
+		feed.Send(3);
+		fresh = fresh && WaitForSamples(recorder, 1);
+		recorder.RequestPause();
+		fresh = Finish(recorder, finished) && fresh;
+		const std::string again = KindsOf(ReadBytes(FileContents(folder.File())).records);
+		snprintf(detail, sizeof detail, "reached %d, closed %d, records %s, end %d %s; a new recording: %s", reached, closed,
+			kinds.c_str(), static_cast<int>(back.end), back.error.c_str(), again.c_str());
+		check("pose recorder: a device's frame correction is a record when it changes and at each start, and no sample changes",
+			values && fresh && again == "SP", detail);
+	}
 }
 
 void RecorderModels(Check check)
@@ -2017,6 +2106,39 @@ void RecorderClips(Check check)
 	}
 }
 
+// "Automatic": a clip states it as it was in front of the clip's first
+// sample, and what changed while the samples waited is where it changed.
+void RecorderFrameClips(Check check)
+{
+	using Start = PoseRecorder::StartResult;
+	char detail[200];
+	TempFolder folder;
+	Feed feed;
+	PoseRecorder recorder;
+	recorder.SetFrames({ Shifted(3, 0.25) });
+	bool reached = recorder.Start(feed.hub, folder.Dir(), "clips", { Headset(), Tracker() }, ClipLimits(60.0, 60.0)) ==
+		Start::Started;
+	feed.Send(3);
+	reached = reached && WaitForKept(recorder, 1);
+	recorder.SetFrames({ Shifted(3, 0.5) });
+	feed.Send(3);
+	reached = reached && WaitForKept(recorder, 2);
+	recorder.Mark(markname::BaseStationMoved);
+	reached = reached && WaitForSamples(recorder, 2);
+	recorder.RequestPause();
+	PoseRecorder::Finished finished;
+	const bool closed = Finish(recorder, finished);
+	const ReadBack back = ReadBytes(FileContents(folder.File()));
+	const std::string kinds = KindsOf(back.records);
+	const bool holds = reached && closed && back.end == Reader::Next::EndOfFile && kinds == "FPRDDFSFSKP" &&
+		back.records[0].frame.SameValues(Shifted(3, 0.25)) && back.records[5].frame.SameValues(Shifted(3, 0.25)) &&
+		back.records[5].frame.qpc == back.records[2].resume.qpc && back.records[7].frame.SameValues(Shifted(3, 0.5)) &&
+		back.records[7].frame.qpc >= back.records[5].frame.qpc && SamplesAre(back, feed.sent);
+	snprintf(detail, sizeof detail, "reached %d, closed %d, records %s, end %d %s", reached, closed, kinds.c_str(),
+		static_cast<int>(back.end), back.error.c_str());
+	check("pose recorder: a clip states each frame correction as it was in front of its first sample", holds, detail);
+}
+
 // A clip reaches back as far as the time it is given and no further: what is
 // older left the memory and is in no file.
 void RecorderClipsKeepLittle(Check check)
@@ -2094,6 +2216,7 @@ void RecorderKeepsNewest(Check check)
 	RecordedDevice tracker = Tracker();
 	tracker.renderModel = "{htc}vr_tracker_vive_3_0";
 	recorder.SetAlignment(QuarterTurn(true, 0.5));
+	recorder.SetFrames({ Shifted(3, 0.25) });
 	bool reached = recorder.Start(feed.hub, folder.Dir(), "test", { headset, tracker }, limits) ==
 		PoseRecorder::StartResult::Started;
 	const auto send = [&](size_t count)
@@ -2128,13 +2251,14 @@ void RecorderKeepsNewest(Check check)
 	size_t inFile = 0;
 	bool holds = reached && closed && back.headerRead && back.end == Reader::Next::EndOfFile &&
 		bytes.size() <= limits.maxFileBytes && largest <= limits.maxFileBytes && NewestOf(back, feed.sent, inFile) &&
-		inFile >= 20 && inFile < feed.sent.size() && kinds.size() == inFile + 3 && kinds.compare(0, 2, "MA") == 0 &&
-		kinds.back() == 'P' && kinds.find_first_not_of('S', 2) == kinds.size() - 1;
+		inFile >= 20 && inFile < feed.sent.size() && kinds.size() == inFile + 4 && kinds.compare(0, 3, "MAF") == 0 &&
+		kinds.back() == 'P' && kinds.find_first_not_of('S', 3) == kinds.size() - 1;
 	if (holds)
 		holds = back.header.writer == "test" && back.header.devices.size() == 2 &&
 			Describes(back.header.devices[0], headset) && Describes(back.header.devices[1], changed) &&
 			back.records[0].model.deviceId == 3 && back.records[0].model.renderModel == tracker.renderModel &&
 			back.records[1].alignment.applied && back.records[1].alignment.qpc == back.header.startQpc &&
+			back.records[2].frame.SameValues(Shifted(3, 0.25)) && back.records[2].frame.qpc == back.header.startQpc &&
 			back.header.startQpc <= back.records.back().pause.qpc &&
 			back.header.startUnixMicroseconds <= back.records.back().pause.unixMicroseconds &&
 			finished.samples == inFile && finished.trims >= 1 && finished.trims == progress.trims &&
@@ -3059,6 +3183,66 @@ void PlaybackScenarios(Check check)
 		"names with a path, a drive, a server or two dots are refused");
 }
 
+// A base station that SteamVR places again: the tracker's driver frame moves a
+// quarter of a meter along z between two poses, and Nova Calibrator's frame
+// correction for the tracker follows five poses later. From there the tracker
+// is where the calibration had it. A headset of another system is not touched,
+// and neither is a tracker whose calibration is not in use.
+void PlaybackFrames(Check check)
+{
+	using namespace reference;
+	const auto recorded = [](bool applied)
+	{
+		std::string bytes;
+		AppendHeader(bytes, FileHeader());
+		Alignment alignment = QuarterTurn(applied, 10.0);
+		alignment.qpc = StartCount;
+		AppendAlignment(bytes, alignment);
+		for (int i = 0; i <= 100; ++i)
+		{
+			if (i == 55)
+			{
+				FrameCorrection frame;
+				frame.qpc = StartCount + i * (ClockRate / 100) - 10;
+				frame.deviceId = 3;
+				frame.translation[2] = -0.25;
+				AppendFrame(bytes, frame);
+			}
+			for (uint32_t id : { 0u, 3u })
+			{
+				Sample sample = PlaybackPose(id, StartCount + i * (ClockRate / 100), i / 100.0);
+				if (id == 3 && i >= 50)
+					sample.worldFromDriverTranslation[2] += 0.25;
+				AppendSample(bytes, sample);
+			}
+		}
+		AppendEnd(bytes, { 4, StartCount + ClockRate + 5, StartTime + 1000000, 202 });
+		return bytes;
+	};
+	const std::string bytes = recorded(true), plain = recorded(false);
+	Playback playback, uncalibrated;
+	playback.Open(SourceOf(bytes), bytes.size(), true);
+	uncalibrated.Open(SourceOf(plain), plain.size(), true);
+	std::vector<Playback::DevicePose> poses;
+	// The calibration takes (x, y, z) to (z + 10, y, -x); the tracker is at
+	// (t, 1, 1) in its world, and at (t, 1, 1.25) after the move.
+	const bool before = playback.Frame(0.4, poses) && Near(PoseOf(poses, 3), 11.0, 1.0, -0.4) &&
+		Near(PoseOf(poses, 0), 0.0, 1.75, 0.05);
+	const bool between = playback.Frame(0.52, poses) && Near(PoseOf(poses, 3), 11.25, 1.0, -0.52);
+	const bool after = playback.Frame(0.8, poses) && Near(PoseOf(poses, 3), 11.0, 1.0, -0.8) &&
+		Near(PoseOf(poses, 0), 0.0, 1.75, 0.1);
+	// A jump back in front of the correction and ahead again gives the same.
+	const bool jumps = playback.Frame(0.52, poses) && Near(PoseOf(poses, 3), 11.25, 1.0, -0.52) &&
+		playback.Frame(0.9, poses) && Near(PoseOf(poses, 3), 11.0, 1.0, -0.9) && playback.Frame(0.3, poses) &&
+		Near(PoseOf(poses, 3), 11.0, 1.0, -0.3);
+	const bool unused = uncalibrated.Frame(0.8, poses) && Near(PoseOf(poses, 3), 0.8, 1.0, 1.25);
+	char detail[160];
+	snprintf(detail, sizeof detail, "before %d, between the move and the correction %d, after %d, jumps %d, no calibration %d",
+		before, between, after, jumps, unused);
+	check("playback: a device's frame correction comes in front of its calibration, from its record on",
+		before && between && after && jumps && unused, detail);
+}
+
 // A compact recording plays as its raw twin does: the same timeline, and each
 // device at the same place within the format's steps, also after a jump to a
 // moment whose samples are in the middle of a stretch.
@@ -3259,9 +3443,11 @@ void RunPoseRecordingScenarios(Check check)
 	RecorderStalledDisk(check);
 	RecorderExits(check);
 	RecorderAlignment(check);
+	RecorderFrames(check);
 	RecorderModels(check);
 	RecorderMarks(check);
 	RecorderClips(check);
+	RecorderFrameClips(check);
 	RecorderClipsKeepLittle(check);
 	RecorderKeepsNewest(check);
 	RecorderKeepsNewestClips(check);
@@ -3275,6 +3461,7 @@ void RunPoseRecordingScenarios(Check check)
 	PlaybackTiming(check);
 	PlaybackTurnAt45Hz(check);
 	PlaybackMarks(check);
+	PlaybackFrames(check);
 	PlaybackCompact(check);
 	TextIsTranslated(check);
 	CombinedTraceLayout(check);

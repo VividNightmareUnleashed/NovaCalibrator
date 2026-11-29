@@ -29,6 +29,7 @@ constexpr size_t AlignmentRecordBytes = recording::RecordPrefixBytes + 73 + 1 + 
 constexpr size_t GapRecordBytes = recording::RecordPrefixBytes + recording::GapPayloadBytes;
 constexpr size_t BoundaryRecordBytes = recording::RecordPrefixBytes + recording::BoundaryPayloadBytes;
 constexpr size_t MarkRecordBytes = recording::RecordPrefixBytes + recording::MaxMarkPayloadBytes;
+constexpr size_t FrameRecordBytes = recording::RecordPrefixBytes + recording::FramePayloadBytes;
 // Marks that wait for the thread. More in one poll interval are not news.
 constexpr size_t MaxPendingMarks = 64;
 constexpr size_t MaxKnownAlignments = 16;
@@ -153,18 +154,20 @@ struct KeptPiece
 	std::vector<recording::DeviceInfo> devices;
 	std::vector<recording::Model> models;
 	std::vector<recording::Alignment> alignments;
+	std::vector<recording::FrameCorrection> frames;
 	uint64_t samples = 0;
 	uint64_t lost = 0;
 };
 
 // What a clip must state first for the records behind it to read by
-// themselves: every device, its model and the calibration, as they were in
-// front of the oldest record kept.
+// themselves: every device, its model, the calibration and each device's
+// frame correction, as they were in front of the oldest record kept.
 struct KnownState
 {
 	std::vector<recording::DeviceInfo> devices;
 	std::map<uint32_t, std::string> models;
 	std::vector<recording::Alignment> alignments;
+	std::map<uint32_t, recording::FrameCorrection> frames;
 
 	void Device(const recording::DeviceInfo &device)
 	{
@@ -194,6 +197,22 @@ struct KnownState
 			alignments.push_back(alignment);
 	}
 
+	void Frame(const recording::FrameCorrection &frame)
+	{
+		frames[frame.deviceId] = frame;
+	}
+
+	// Every frame correction known, each with `qpc` as its count.
+	void AppendFrames(std::string &out, int64_t qpc) const
+	{
+		for (const auto &entry : frames)
+		{
+			recording::FrameCorrection frame = entry.second;
+			frame.qpc = qpc;
+			recording::AppendFrame(out, frame);
+		}
+	}
+
 	void Fold(const KeptPiece &piece)
 	{
 		for (const recording::DeviceInfo &device : piece.devices)
@@ -202,6 +221,8 @@ struct KnownState
 			Shape(model);
 		for (const recording::Alignment &alignment : piece.alignments)
 			Align(alignment);
+		for (const recording::FrameCorrection &frame : piece.frames)
+			Frame(frame);
 	}
 };
 
@@ -279,10 +300,12 @@ struct PoseRecorder::Session
 	std::vector<recording::DeviceInfo> pendingDevices;
 	std::vector<recording::Alignment> pendingAlignments;
 	std::vector<recording::Model> pendingModels;
+	// One for each device at most (PoseRecorder::SetFrames).
+	std::vector<recording::FrameCorrection> pendingFrames;
 	std::vector<PendingMark> pendingMarks;
 
-	// The devices, models and calibration as the start knew them, for the
-	// thread's first clip.
+	// The devices, models, calibration and frame corrections as the start knew
+	// them, for the thread's first clip.
 	KnownState startState;
 
 	std::atomic<uint64_t> bytes{ 0 };     // the file's size
@@ -427,6 +450,10 @@ PoseRecorder::StartResult PoseRecorder::Start(PoseStreamHub &hub, const std::wst
 		{
 			labels_.clear();
 			paused_ = Paused();
+			// A new file has named no device's frame correction yet, and a
+			// device no record names has none: only the others are stated.
+			for (auto frame = frames_.begin(); frame != frames_.end();)
+				frame = frame->second.None() ? frames_.erase(frame) : std::next(frame);
 		}
 		session_ = std::make_shared<Session>();
 		Session &session = *session_;
@@ -493,6 +520,8 @@ PoseRecorder::StartResult PoseRecorder::Start(PoseStreamHub &hub, const std::wst
 		}
 		if (hasAlignment_)
 			session.startState.Align(alignment_);
+		for (const auto &frame : frames_)
+			session.startState.Frame(frame.second);
 
 		// What the stretch starts with: a new file's header, which holds as many
 		// devices as fit, or a resume record and every device again, so that the
@@ -527,8 +556,9 @@ PoseRecorder::StartResult PoseRecorder::Start(PoseStreamHub &hub, const std::wst
 			if (devices_[i].deviceId < session.described.size())
 				session.described[devices_[i].deviceId] = true;
 		}
-		// The shape of each device that has one, then the calibration in use, so
-		// that this stretch too reads by itself.
+		// The shape of each device that has one, then the calibration in use and
+		// each frame correction the file has named, so that this stretch too
+		// reads by itself.
 		for (const recording::DeviceInfo &device : devices_)
 			if (!silent && !models_[device.deviceId].empty())
 				recording::AppendModel(bytes, { device.deviceId, models_[device.deviceId] });
@@ -537,6 +567,8 @@ PoseRecorder::StartResult PoseRecorder::Start(PoseStreamHub &hub, const std::wst
 			alignment_.qpc = session.startQpc;
 			recording::AppendAlignment(bytes, alignment_);
 		}
+		if (!silent)
+			session.startState.AppendFrames(bytes, session.startQpc);
 		// A new recording of clips holds nothing until its first clip, and says so.
 		if (limits.clips && !resume)
 			recording::AppendPause(bytes, { static_cast<uint8_t>(recording::PauseCause::Clip), session.startQpc,
@@ -603,6 +635,41 @@ void PoseRecorder::SetAlignment(const recording::Alignment &alignment)
 		return;
 	std::lock_guard<std::mutex> lock(session_->mutex);
 	session_->pendingAlignments.push_back(alignment);
+}
+
+void PoseRecorder::SetFrames(const std::vector<recording::FrameCorrection> &frames)
+{
+	const int64_t now = QpcNow();
+	std::vector<recording::FrameCorrection> changed;
+	for (recording::FrameCorrection frame : frames)
+	{
+		if (frame.deviceId >= vr::k_unMaxTrackedDeviceCount)
+			continue;
+		const auto known = frames_.find(frame.deviceId);
+		// A device no record names has no correction: none is then no news.
+		if (known == frames_.end() ? frame.None() : known->second.SameValues(frame))
+			continue;
+		frame.qpc = now;
+		frames_[frame.deviceId] = frame;
+		changed.push_back(frame);
+	}
+	if (changed.empty() || !session_ || session_->done.load(std::memory_order_acquire))
+		return;
+	std::lock_guard<std::mutex> lock(session_->mutex);
+	// A newer one takes the place of one that still waits for the thread, so a
+	// disk that stalls leaves one for each device at most.
+	for (const recording::FrameCorrection &frame : changed)
+	{
+		bool waits = false;
+		for (recording::FrameCorrection &pending : session_->pendingFrames)
+			if (pending.deviceId == frame.deviceId)
+			{
+				pending = frame;
+				waits = true;
+			}
+		if (!waits)
+			session_->pendingFrames.push_back(frame);
+	}
 }
 
 void PoseRecorder::Mark(const std::string &name, uint32_t deviceId, bool keepAfter)
@@ -899,7 +966,7 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 			}
 		const CutPoint &point = cuts[index];
 		// A header that begins at the cut, then what the file had said by then of
-		// each device, its model and the calibration.
+		// each device, its model, the calibration and the frame corrections.
 		std::string prefix;
 		recording::Header header = HeaderFor(session.compact, session.parameters);
 		header.startQpc = point.qpc;
@@ -919,6 +986,7 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 			alignment.qpc = point.qpc;
 			recording::AppendAlignment(prefix, alignment);
 		}
+		point.state.AppendFrames(prefix, point.qpc);
 		// Not worth a copy unless what is left is under where dropping starts.
 		if (point.offset > bytes || point.offset <= prefix.size() || prefix.size() + (bytes - point.offset) >= trimStart)
 			return false;
@@ -1091,6 +1159,7 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 				std::vector<recording::DeviceInfo> changed;
 				std::vector<recording::Alignment> aligned;
 				std::vector<recording::Model> shapes;
+				std::vector<recording::FrameCorrection> framed;
 				std::vector<PendingMark> marks;
 				PoseStreamHub::Hole hole;
 				uint64_t dropped = 0, boundaries = 0;
@@ -1109,6 +1178,7 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 					changed.swap(session.pendingDevices);
 					aligned.swap(session.pendingAlignments);
 					shapes.swap(session.pendingModels);
+					framed.swap(session.pendingFrames);
 					marks.swap(session.pendingMarks);
 					dropped = session.hub->Drain(session.consumer, batch, &hole);
 					// Once for each boundary: an open hole reports its boundary
@@ -1179,6 +1249,21 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 						piece.alignments.push_back(aligned[i]);
 					else
 						known.Align(aligned[i]);
+				}
+				// Its count is when the program gave it (SetFrames), which is
+				// nearer the move it answers than this pass is.
+				for (size_t i = 0; i < framed.size() && !ended; ++i)
+				{
+					if (!room(FrameRecordBytes))
+					{
+						full();
+						break;
+					}
+					recording::AppendFrame(to, framed[i]);
+					if (keeping)
+						piece.frames.push_back(framed[i]);
+					else
+						known.Frame(framed[i]);
 				}
 				const bool arrived = dropped > 0 || !batch.empty();
 				if (arrived)
@@ -1306,6 +1391,7 @@ void PoseRecorder::Run(const std::shared_ptr<Session> &shared)
 						alignment.qpc = from;
 						recording::AppendAlignment(opening, alignment);
 					}
+					known.AppendFrames(opening, from);
 					// A compact file gets what was kept as blocks, which start anew
 					// behind the resume record as a reader does there. Their size is
 					// known only once they are made.

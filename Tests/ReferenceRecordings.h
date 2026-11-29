@@ -425,6 +425,60 @@ inline std::vector<File> Files()
 
 	// Format version 2: most samples as a few bits each in blocks.
 	files.push_back({ "compact", CompactRecording(true) });
+
+	// A base station that SteamVR places again: the trackers' driver frame is a
+	// quarter of a meter higher from the eleventh pose on, and a frame record
+	// for each tracker follows two poses later that puts it back where it was.
+	// Tracker 3 had a frame correction from the start (a third of a turn and a
+	// shift), and later has none again, as after a new calibration.
+	std::string framed;
+	AppendHeader(framed, FileHeader());
+	alignment = Alignment();
+	alignment.applied = true;
+	alignment.qpc = StartCount;
+	alignment.translation[0] = 1.5;
+	alignment.trackingSystem = "lighthouse";
+	AppendAlignment(framed, alignment);
+	FrameCorrection frame;
+	frame.qpc = StartCount;
+	frame.deviceId = 3;
+	frame.rotation[0] = 0.5;
+	frame.rotation[1] = 0.5;
+	frame.rotation[2] = 0.5;
+	frame.rotation[3] = 0.5;
+	frame.translation[0] = 0.25;
+	frame.translation[1] = -0.125;
+	frame.translation[2] = 0.5;
+	AppendFrame(framed, frame);
+	for (size_t i = 0; i < 30; ++i)
+	{
+		Sample pose = Pose(stream[i].id, stream[i].index, stream[i].count);
+		if (i >= 10 && pose.deviceId != 0)
+			pose.worldFromDriverTranslation[1] += 0.25;
+		if (i == 12)
+		{
+			// The move, (0, 0.25, 0), is (0, 0, 0.25) when the correction has
+			// turned it: the new correction is the old one less that.
+			frame.qpc = stream[i].count - 100;
+			frame.translation[2] = 0.25;
+			AppendFrame(framed, frame);
+			FrameCorrection other;
+			other.qpc = stream[i].count - 100;
+			other.deviceId = 5;
+			other.translation[1] = -0.25;
+			AppendFrame(framed, other);
+		}
+		if (i == 20)
+		{
+			FrameCorrection none;
+			none.qpc = stream[i].count - 100;
+			none.deviceId = 3;
+			AppendFrame(framed, none);
+		}
+		AppendSample(framed, pose);
+	}
+	AppendEnd(framed, { closed, stream[29].count + 1000, TimeAt(stream[29].count + 1000), 30 });
+	files.push_back({ "frame-corrections", framed });
 	return files;
 }
 

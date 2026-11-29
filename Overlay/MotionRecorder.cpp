@@ -138,6 +138,28 @@ recording::Alignment AlignmentNow(const CalibrationContext &ctx)
 	return alignment;
 }
 
+// The correction each device's own frame has now, in front of that
+// calibration: the base station moves Nova Calibrator followed since the
+// calibration was made. The driver gives it to a device the calibration is
+// for, as a reader does (docs/recording-format.md, "13: frame").
+std::vector<recording::FrameCorrection> FramesNow(const CalibrationContext &ctx)
+{
+	const auto &known = ctx.trackerFrames.Snapshot();
+	std::vector<recording::FrameCorrection> frames(known.size());
+	for (uint32_t id = 0; id < known.size(); ++id)
+	{
+		recording::FrameCorrection &frame = frames[id];
+		frame.deviceId = id;
+		frame.rotation[0] = known[id].rotation.w;
+		frame.rotation[1] = known[id].rotation.x;
+		frame.rotation[2] = known[id].rotation.y;
+		frame.rotation[3] = known[id].rotation.z;
+		for (int i = 0; i < 3; ++i)
+			frame.translation[i] = known[id].translation.v[i];
+	}
+	return frames;
+}
+
 // A mark in the recording, in the page's list and in the session log.
 void MarkNow(const char *name, const RecordedDevice *device, bool keepAfter)
 {
@@ -467,6 +489,7 @@ bool Start()
 		// A new recording is compact unless the settings record asks for raw.
 		limits.compact = !ctx.motionRecorderRaw;
 		Recorder.SetAlignment(AlignmentNow(ctx));
+		Recorder.SetFrames(FramesNow(ctx));
 		result = Recorder.Start(*Hub, folder, std::string("Nova Calibrator ") + QUESTCAL_VERSION_STRING, LiveDevices,
 			limits, &detail);
 		if (result == PoseRecorder::StartResult::Started || result == PoseRecorder::StartResult::Resumed)
@@ -620,6 +643,10 @@ void Tick(CalibrationContext &ctx, PoseStreamHub &hub, double time)
 		Recorder.SetDevices(LiveDevices);
 		Recorder.SetAlignment(AlignmentNow(ctx));
 	}
+	// A frame correction on every tick: it answers a base station move within
+	// some tens of milliseconds, and its record says when.
+	if (On)
+		Recorder.SetFrames(FramesNow(ctx));
 	// What is worth finding again in the recording: a clip starts at it, or a
 	// full recording gets a mark.
 	if (On && vr::VRSystem())

@@ -47,6 +47,7 @@ KIND_MARK = 10
 # Version 2 only. In a version 1 file they are kinds it does not know.
 KIND_SAMPLES = 11
 KIND_SYNC = 12
+KIND_FRAME = 13
 
 HEADER_START = struct.Struct("<8sII")
 HEADER_SCALES = struct.Struct("<II")
@@ -65,9 +66,11 @@ ALIGNMENT = struct.Struct("<Bq8d")
 # Clock count, wall-clock time, device id; then a string.
 MARK = struct.Struct("<qqI")
 NO_DEVICE = 0xFFFFFFFF
+# Clock count, device id, rotation (w x y z), translation.
+FRAME = struct.Struct("<qI7d")
 DEVICE_START = struct.Struct("<IIi")
 FIXED_SIZES = {KIND_SAMPLE: SAMPLE.size, KIND_GAP: GAP.size, KIND_BOUNDARY: BOUNDARY.size, KIND_END: END.size,
-               KIND_PAUSE: PAUSE.size}
+               KIND_PAUSE: PAUSE.size, KIND_FRAME: FRAME.size}
 
 END_REASONS = {
     1: "the file reached its size limit",
@@ -665,6 +668,12 @@ def listing(path):
             elif kind == KIND_MARK:
                 lines.append(f'mark{after}name "{payload[3]}", device {payload[2]}, count {payload[0]}, '
                              f"time {payload[1]} us")
+            elif kind == KIND_FRAME:
+                values = FRAME.unpack(payload)
+                turn = " ".join(real(value) for value in values[2:6])
+                shift = " ".join(real(value) for value in values[6:9])
+                lines.append(f"frame{after}device {values[1]}, count {values[0]}, rotation {turn}, "
+                             f"translation {shift}")
             else:
                 lines.append(f"unknown record{after}kind {kind}, {len(payload)} bytes")
         lines.append(f"samples: {samples}")
@@ -707,7 +716,7 @@ def scan(path, csv_device=None, csv_out=None):
         devices = {device.id: device for device in recording.devices}
         stats = {}
         totals = {"samples": 0, "gaps": 0, "lost": 0, "boundaries": 0, "pauses": 0, "paused": 0, "unknown": 0,
-                  "alignments": 0, "end": None, "last": None, "open_pause": None, "clips": 0, "marks": [],
+                  "alignments": 0, "frames": 0, "end": None, "last": None, "open_pause": None, "clips": 0, "marks": [],
                   "in_blocks": 0}
         lost_since = 0
         boundary_since = False
@@ -766,6 +775,8 @@ def scan(path, csv_device=None, csv_out=None):
                 pass
             elif kind == KIND_MARK:
                 totals["marks"].append(payload)
+            elif kind == KIND_FRAME:
+                totals["frames"] += 1
             else:
                 totals["unknown"] += 1
         totals["file"] = state["file"]
@@ -820,6 +831,8 @@ def print_summary(path, recording, devices, stats, totals):
         print(f"records of a kind this reader does not know: {totals['unknown']}")
     if totals["alignments"]:
         print(f"alignment records (the calibration in use, see --listing): {totals['alignments']}")
+    if totals["frames"]:
+        print(f"frame records (a device's own frame correction, see --listing): {totals['frames']}")
     if totals["clips"]:
         print(f"clips: {totals['clips']}")
     for count, time, device, name in totals["marks"]:

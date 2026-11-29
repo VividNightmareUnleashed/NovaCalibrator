@@ -178,6 +178,7 @@ struct Playback::Index
 	std::vector<std::pair<uint64_t, DeviceInfo>> deviceRecords;
 	std::vector<std::pair<uint64_t, Alignment>> alignments;
 	std::vector<std::pair<uint64_t, Model>> models;
+	std::vector<std::pair<uint64_t, FrameCorrection>> frames;
 };
 
 struct Playback::Cursor
@@ -208,6 +209,9 @@ struct Playback::Cursor
 		double position[3] = { 0.0, 0.0, 0.0 };
 		double rotation[4] = { 1.0, 0.0, 0.0, 0.0 };
 		std::string renderModel;
+		// The device's own frame correction, which comes in front of its
+		// system's calibration; none until a record names the device.
+		FrameCorrection frame;
 		double lastTrail = -1e18;
 		std::vector<std::pair<double, std::array<float, 3>>> trail;
 	};
@@ -236,6 +240,12 @@ struct Playback::Cursor
 	{
 		if (Device *device = Find(model.deviceId, true))
 			device->renderModel = model.renderModel;
+	}
+
+	void Correct(const FrameCorrection &frame)
+	{
+		if (Device *device = Find(frame.deviceId, true))
+			device->frame = frame;
 	}
 
 	void Align(const Alignment &alignment)
@@ -281,6 +291,19 @@ struct Playback::Cursor
 			if (!alignment.applied || alignment.trackingSystem != device.info.trackingSystem ||
 				!Unit(alignment.rotation, turn) || !Finite3(alignment.translation) || !std::isfinite(alignment.scale))
 				continue;
+			// The device's own frame correction first, as the driver gives it to
+			// a device it calibrates: without it a tracker stays where a base
+			// station's move put it for the rest of the recording.
+			double frameTurn[4];
+			if (Unit(device.frame.rotation, frameTurn) && Finite3(device.frame.translation))
+			{
+				double moved[3];
+				Rotate(frameTurn, world, moved);
+				for (int i = 0; i < 3; ++i)
+					world[i] = moved[i] + device.frame.translation[i];
+				std::copy(turned, turned + 4, own);
+				Multiply(frameTurn, own, turned);
+			}
 			const double scaled[3] = { world[0] * alignment.scale, world[1] * alignment.scale, world[2] * alignment.scale };
 			Rotate(turn, scaled, world);
 			for (int i = 0; i < 3; ++i)
@@ -615,6 +638,10 @@ void Playback::Read(const std::shared_ptr<Index> &shared, const Source &source, 
 				if (index.models.size() < MaxKeptRecords)
 					index.models.emplace_back(offset, record.model);
 				break;
+			case KindFrame:
+				if (index.frames.size() < MaxKeptRecords)
+					index.frames.emplace_back(offset, record.frame);
+				break;
 			case KindPause:
 			case KindEnd:
 				close();
@@ -665,7 +692,7 @@ void Playback::Read(const std::shared_ptr<Index> &shared, const Source &source, 
 }
 
 // Puts the cursor on the last kept position at or before `time`, knowing what
-// the file said of devices and alignments up to there.
+// the file said of devices, alignments and frame corrections up to there.
 void Playback::Seek(const Index &index, double time)
 {
 	if (!cursor_)
@@ -712,6 +739,9 @@ void Playback::Seek(const Index &index, double time)
 	for (const auto &entry : index.alignments)
 		if (entry.first < point.offset)
 			cursor.Align(entry.second);
+	for (const auto &entry : index.frames)
+		if (entry.first < point.offset)
+			cursor.Correct(entry.second);
 	while (cursor.span + 1 < index.spans.size() && point.offset >= index.spans[cursor.span + 1].firstOffset)
 		++cursor.span;
 	cursor.spanSeconds = (std::max)(0.0, point.time - index.spans[cursor.span].start);
@@ -781,8 +811,8 @@ bool Playback::Frame(double time, std::vector<DevicePose> &devices)
 		// A delayed report can describe the requested moment or its next
 		// endpoint. Keep lookahead local to the current stretch and frame.
 		const auto kind = cursor.pending.kind;
-		const bool fence = kind == KindDevice || kind == KindModel || kind == KindAlignment || kind == KindGap ||
-			kind == KindBoundary || kind == KindPause || kind == KindResume || kind == KindEnd;
+		const bool fence = kind == KindDevice || kind == KindModel || kind == KindAlignment || kind == KindFrame ||
+			kind == KindGap || kind == KindBoundary || kind == KindPause || kind == KindResume || kind == KindEnd;
 		if (cursor.pendingTime > time + MaxPoseOffset + MaxBracket || (fence && cursor.pendingTime > time))
 			break;
 		if (fence)
@@ -802,6 +832,9 @@ bool Playback::Frame(double time, std::vector<DevicePose> &devices)
 			break;
 		case KindModel:
 			cursor.Shape(cursor.pending.model);
+			break;
+		case KindFrame:
+			cursor.Correct(cursor.pending.frame);
 			break;
 		case KindGap:
 		case KindBoundary:

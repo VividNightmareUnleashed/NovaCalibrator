@@ -44,6 +44,10 @@
 //    10 mark      i64 count, i64 wall clock, u32 device id, string name
 //    11 samples   version 2: u16 sample count, then that many samples as bits
 //    12 sync      version 2: no payload; a reader forgets every device here
+//    13 frame     i64 count, u32 device id, f64 x 4 rotation (w x y z), f64 x 3
+//                 translation in meters: the correction Nova Calibrator gives
+//                 that one device's frame from here on, in front of its
+//                 system's alignment. The samples stay as the driver made them.
 //
 // A reader never joins the samples on the two sides of a gap, a boundary or a
 // pause. It skips a record kind it does not know by its size, and refuses a
@@ -76,6 +80,7 @@ constexpr size_t GapPayloadBytes = 24;
 constexpr size_t BoundaryPayloadBytes = 16;
 constexpr size_t EndPayloadBytes = 25;
 constexpr size_t PausePayloadBytes = 17;
+constexpr size_t FramePayloadBytes = 68;
 // A resume with a full trigger string, and a device with four full strings:
 // the largest records this version writes.
 constexpr size_t MaxResumePayloadBytes = 17 + 1 + MaxStringBytes;
@@ -96,6 +101,7 @@ enum RecordKind : uint8_t
 	KindMark = 10,
 	KindSamples = 11,   // version 2 only
 	KindSync = 12,      // version 2 only
+	KindFrame = 13,
 };
 
 // Why the recorder closed the file for good. Stored as a byte; a newer
@@ -263,6 +269,33 @@ struct Alignment
 	}
 };
 
+// The correction one device's own frame gets in front of its system's
+// alignment: a position in the device's world, p, is at rotation * p +
+// translation when the alignment is applied to it. It holds the moves of the
+// device's frame (a base station that SteamVR placed again) that Nova
+// Calibrator followed since the calibration was made. A device without one has
+// none: rotation 1 0 0 0 and no translation. A sample is never changed by it.
+struct FrameCorrection
+{
+	int64_t qpc = 0;
+	uint32_t deviceId = 0xFFFFFFFF;
+	double rotation[4] = { 1.0, 0.0, 0.0, 0.0 };   // w x y z
+	double translation[3] = { 0.0, 0.0, 0.0 };     // meters
+
+	bool SameValues(const FrameCorrection &other) const
+	{
+		return deviceId == other.deviceId && std::memcmp(rotation, other.rotation, sizeof rotation) == 0 &&
+			std::memcmp(translation, other.translation, sizeof translation) == 0;
+	}
+	// No correction, as a device has that no record names.
+	bool None() const
+	{
+		FrameCorrection none;
+		none.deviceId = deviceId;
+		return SameValues(none);
+	}
+};
+
 // SteamVR's name of the model that shows a device, such as
 // "{htc}vr_tracker_vive_3_0". It names a shape, not a device.
 struct Model
@@ -301,6 +334,7 @@ struct Record
 	Alignment alignment;
 	Model model;
 	Mark mark;
+	FrameCorrection frame;
 	std::string unknown;
 };
 
@@ -504,6 +538,17 @@ inline void AppendSync(std::string &out)
 	PutRecordPrefix(out, KindSync, 0);
 }
 
+inline void AppendFrame(std::string &out, const FrameCorrection &frame)
+{
+	PutRecordPrefix(out, KindFrame, FramePayloadBytes);
+	PutI64(out, frame.qpc);
+	PutU32(out, frame.deviceId);
+	for (double value : frame.rotation)
+		PutF64(out, value);
+	for (double value : frame.translation)
+		PutF64(out, value);
+}
+
 // Any record Reader returned, as the bytes it was read from.
 inline void AppendRecord(std::string &out, const Record &record)
 {
@@ -550,6 +595,9 @@ inline void AppendRecord(std::string &out, const Record &record)
 		break;
 	case KindMark:
 		AppendMark(out, record.mark);
+		break;
+	case KindFrame:
+		AppendFrame(out, record.frame);
 		break;
 	default:
 		PutRecordPrefix(out, record.kind, record.unknown.size());
@@ -1786,6 +1834,14 @@ public:
 		case KindMark:
 			fits = detail::GetI64(in, record.mark.qpc) && detail::GetI64(in, record.mark.unixMicroseconds) &&
 				detail::GetU32(in, record.mark.deviceId) && detail::GetString(in, record.mark.name) && in.at == in.end;
+			break;
+		case KindFrame:
+			fits = size == FramePayloadBytes && detail::GetI64(in, record.frame.qpc) &&
+				detail::GetU32(in, record.frame.deviceId);
+			for (double &value : record.frame.rotation)
+				fits = fits && detail::GetF64(in, value);
+			for (double &value : record.frame.translation)
+				fits = fits && detail::GetF64(in, value);
 			break;
 		default:
 			record.unknown = payload_;

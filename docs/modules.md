@@ -163,6 +163,12 @@ choice is not a setting, so no recording runs when Nova Calibrator starts.
   device that had tracking for two seconds and lost it). `MotionRecorder.cpp`
   shows it those numbers once a tick while a recording runs; nothing in the
   calibration code calls the recorder.
+- The samples stay as the driver made them. `MotionRecorder.cpp` gives the
+  recorder the calibration in use once a second and each device's own frame
+  correction on every tick, and the recorder writes a record when one changes
+  and at each start (`docs/recording-format.md`, kinds 8 and 13). The playback
+  applies both, so a device is shown where the calibration puts it, also
+  after SteamVR placed a base station again.
 - `Overlay/RecordingPlayback.h` reads the file once on its own thread to find
   its stretches, losses and record positions, then reads only the span around
   the moment shown. The file is untrusted input (fuzz target `recording`).

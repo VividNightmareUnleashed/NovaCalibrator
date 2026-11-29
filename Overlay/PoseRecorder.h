@@ -199,6 +199,12 @@ public:
 	// is new, and the known one at each start, gets an alignment record; the
 	// samples are never changed by it. Its count is set when it is written.
 	void SetAlignment(const recording::Alignment &alignment);
+	// The correction each of these devices' own frames has in front of the
+	// calibration. One that is new or changed gets a frame record with the
+	// count of this call, and every one the file has named is stated again at
+	// each start; a device that never had one is not named. The samples are
+	// never changed by it. Cheap enough to call on every tick.
+	void SetFrames(const std::vector<recording::FrameCorrection> &frames);
 
 	// Something worth finding again happened now: a record with this moment,
 	// `name` (recording::markname) and the device it is about. Between clips it
@@ -245,6 +251,8 @@ private:
 	std::map<uint32_t, std::string> models_;
 	recording::Alignment alignment_;
 	bool hasAlignment_ = false;
+	// Each device's frame correction as the file last stated it, by id.
+	std::map<uint32_t, recording::FrameCorrection> frames_;
 	PoseStreamHub *hub_ = nullptr;
 	int consumer_ = -1;
 
