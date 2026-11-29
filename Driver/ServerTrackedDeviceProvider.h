@@ -210,6 +210,19 @@ private:
 	enum class Peers { Steady, Disturbed, Unknown };
 	Peers PeersNear(uint32_t id, const vr::DriverPose_t &pose, bool targetSpace, double now);
 	bool SteppedAlone(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace, double now);
+	// A device kept where it was while its driver's space moves under it: what
+	// undoes the move, the frame correction it had when the move came, and how
+	// long it is kept. Each under its device's pose mutex.
+	struct FrameHold
+	{
+		bool active = false;
+		vr::HmdQuaternion_t rotation{ 1.0, 0.0, 0.0, 0.0 };
+		vr::HmdVector3d_t translation{ { 0.0, 0.0, 0.0 } };
+		protocol::FrameCorrection answered;
+		double since = 0.0, until = 0.0;
+	};
+	FrameHold frameHolds[vr::k_unMaxTrackedDeviceCount];
+	protocol::FrameCorrection HeldFrame(uint32_t id, const vr::DriverPose_t &raw, const DeviceTransform &tf, double now);
 	void NotePeerMotion(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace, double now);
 	void ReadTrackingSystem(uint32_t id);
 	// Devices with a record, so the pass skips the rest without a lock.

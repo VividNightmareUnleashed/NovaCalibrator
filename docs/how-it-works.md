@@ -144,7 +144,12 @@ Runtime alignment maintenance uses the timestamped pose ring and calibration sol
   read when the next one continues it waits with it as one change rather than
   being forgotten, so the devices in one frame end with one correction. The
   correction is applied before the shared calibration and spatial field, and
-  continuous calibration uses the same corrected target space. Recalibrating an
+  continuous calibration uses the same corrected target space. The overlay's
+  correction reaches the driver some poses after the move (7 to 66 ms on a
+  recorded session), so the driver keeps a tracker or controller whose space
+  moved under it where it was until the correction comes, a quarter of a
+  second at most (`ServerTrackedDeviceProvider::HeldFrame`); a move the
+  overlay leaves alone shows that much later. Recalibrating an
   active profile retains these relative frame corrections while measuring the new shared
   alignment. Restarting the overlay restores them from the current driver's
   session, matched by profile and device serial; restarting SteamVR starts a

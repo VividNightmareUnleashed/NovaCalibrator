@@ -35,6 +35,13 @@ static constexpr double RecoveryWatchSeconds = 0.025;
 // The driver's own space did not move between two poses.
 static constexpr double SameSpaceMeters = 0.001;
 static constexpr double SameSpaceRadians = 0.001;
+// How long a device is kept where it was after its driver's space moved under
+// it (HeldFrame), and how far it may have moved in that space with the same
+// pose to count as having stayed. The overlay's answer took 7 to 66 ms on a
+// recorded session.
+static constexpr double FrameHoldSeconds = 0.25;
+static constexpr double FrameHoldOwnStepMeters = 0.02;
+static constexpr double FrameHoldOwnTurnRadians = 0.1;
 
 namespace
 {
@@ -365,6 +372,77 @@ bool ServerTrackedDeviceProvider::SteppedAlone(uint32_t id, const vr::DriverPose
 	if (watched && peers == Peers::Disturbed)
 		WithdrawRecovery(state);
 	return counts && peers == Peers::Steady;
+}
+
+// The frame correction this pose gets. When a tracker's or controller's
+// driver space moved since its last pose while the device stayed where it was
+// in that space, SteamVR placed a base station again. The overlay answers
+// that with a new frame correction, and until it came the device was shown
+// where the move put it: 6 to 17.6 cm away for 7 to 66 ms (up to 39 poses),
+// every device at once, six times in one recorded session. Such a device is
+// kept where it was until the overlay's answer, which is a frame correction
+// other than the one it had, or for FrameHoldSeconds: the overlay leaves some
+// moves alone on purpose (the universe's setup, a knocked station's
+// correction), and those show that much later. A device that came back in
+// another base station's space moved in its space too, and is not kept.
+// Under the device's pose mutex, before its record takes this pose.
+protocol::FrameCorrection ServerTrackedDeviceProvider::HeldFrame(uint32_t id, const vr::DriverPose_t &raw,
+	const DeviceTransform &tf, double now)
+{
+	FrameHold &hold = frameHolds[id];
+	if (hold.active && (!tf.control.enabled || !(hold.answered == tf.frame) || !(now >= hold.since) || now >= hold.until))
+		hold.active = false;
+	const RuntimePoseRecord &last = runtimePoses[id];
+	if (tf.control.enabled && (bodyDevices.load(std::memory_order_acquire) & (uint64_t{ 1 } << id)) != 0 &&
+		raw.poseIsValid && raw.result == vr::TrackingResult_Running_OK && last.seen && last.raw.poseIsValid &&
+		last.raw.result == vr::TrackingResult_Running_OK && now >= last.receivedAt &&
+		now - last.receivedAt <= PeerFreshSeconds &&
+		(!(Distance(raw.vecWorldFromDriverTranslation, last.raw.vecWorldFromDriverTranslation) < SameSpaceMeters) ||
+			!(Turn(raw.qWorldFromDriverRotation, last.raw.qWorldFromDriverRotation) < SameSpaceRadians)))
+	{
+		const double seconds = now - last.receivedAt;
+		double own[3];
+		for (int i = 0; i < 3; ++i)
+			own[i] = raw.vecPosition[i] - last.raw.vecPosition[i] -
+				0.5 * (last.raw.vecVelocity[i] + raw.vecVelocity[i]) * seconds;
+		if (questcal::posefilter::detail::Length3(own) < FrameHoldOwnStepMeters &&
+			Turn(raw.qRotation, last.raw.qRotation) < FrameHoldOwnTurnRadians)
+		{
+			// The move, undone: the space the device was in, from the one it is in.
+			const vr::HmdQuaternion_t &to = raw.qWorldFromDriverRotation;
+			const vr::HmdQuaternion_t back = questcal::driverpose::Multiply(last.raw.qWorldFromDriverRotation,
+				vr::HmdQuaternion_t{ to.w, -to.x, -to.y, -to.z });
+			const vr::HmdVector3d_t moved = questcal::driverpose::RotateVector(back, raw.vecWorldFromDriverTranslation);
+			const vr::HmdVector3d_t offset{ { last.raw.vecWorldFromDriverTranslation[0] - moved.v[0],
+				last.raw.vecWorldFromDriverTranslation[1] - moved.v[1],
+				last.raw.vecWorldFromDriverTranslation[2] - moved.v[2] } };
+			if (hold.active)
+			{
+				// A second move while the first is kept: both are undone, the newer first.
+				const vr::HmdVector3d_t carried = questcal::driverpose::RotateVector(hold.rotation, offset.v);
+				hold.translation = questcal::driverpose::Add(carried.v, hold.translation.v);
+				hold.rotation = questcal::driverpose::Multiply(hold.rotation, back);
+			}
+			else
+			{
+				hold.rotation = back;
+				hold.translation = offset;
+				hold.answered = tf.frame;
+			}
+			hold.active = true;
+			hold.since = now;
+			hold.until = now + FrameHoldSeconds;
+		}
+		else
+			hold.active = false;
+	}
+	if (!hold.active)
+		return tf.frame;
+	protocol::FrameCorrection frame;
+	frame.rotation = questcal::driverpose::Multiply(tf.frame.rotation, hold.rotation);
+	const vr::HmdVector3d_t carried = questcal::driverpose::RotateVector(tf.frame.rotation, hold.translation.v);
+	frame.translation = questcal::driverpose::Add(carried.v, tf.frame.translation.v);
+	return frame;
 }
 
 // Keeps the device's two positions for its peers. Under its pose mutex.
@@ -735,8 +813,8 @@ void ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 	if (body)
 		NotePeerMotion(openVRID, raw, tf.control.enabled, nowSeconds);
 
-	questcal::driverpose::ApplyRuntimePose(pose, tf.calibration, tf.frame,
-        field, nowSeconds, baseState[openVRID], fieldState[openVRID]);
+	questcal::driverpose::ApplyRuntimePose(pose, tf.calibration, HeldFrame(openVRID, raw, tf, nowSeconds),
+		field, nowSeconds, baseState[openVRID], fieldState[openVRID]);
 
 	if (logFrame)
 	{

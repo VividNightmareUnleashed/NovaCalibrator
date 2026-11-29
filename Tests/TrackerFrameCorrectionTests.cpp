@@ -743,6 +743,100 @@ void DeferredFrameLog(Check check)
 		written.c_str());
 }
 
+// SteamVR places a base station again (2026-11-28 23:04:58: 178 mm and 3.8
+// deg): every device in its frame gets a new driver space with one pose, and
+// the overlay's frame correction for it reaches the driver 7 to 66 ms later.
+// The driver keeps a tracker where it was until then.
+void FrameMoveHeld(Check check)
+{
+	// The two rotations as the log printed them, made unit length.
+	const auto unit = [](vr::HmdQuaternion_t q) {
+		const double length = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+		return vr::HmdQuaternion_t{ q.w / length, q.x / length, q.y / length, q.z / length };
+	};
+	const vr::HmdQuaternion_t oldTurn = unit({ 0.865380, -0.144254, -0.471071, -0.091650 });
+	const vr::HmdQuaternion_t newTurn = unit({ 0.852151, -0.141689, -0.494600, -0.095567 });
+	const double oldPlace[3] = { -2.1013, 1.5456, -0.1504 }, newPlace[3] = { -2.1053, 1.6108, -0.1586 };
+	const double tick = 0.004;
+	const auto world = [](const vr::DriverPose_t &pose) {
+		const auto turned = questcal::driverpose::RotateVector(pose.qWorldFromDriverRotation, pose.vecPosition);
+		return questcal::driverpose::Add(turned.v, pose.vecWorldFromDriverTranslation);
+	};
+	const auto apart = [](const vr::HmdVector3d_t &a, const vr::HmdVector3d_t &b) {
+		return std::sqrt((a.v[0] - b.v[0]) * (a.v[0] - b.v[0]) + (a.v[1] - b.v[1]) * (a.v[1] - b.v[1]) +
+			(a.v[2] - b.v[2]) * (a.v[2] - b.v[2]));
+	};
+	struct Result
+	{
+		double worstKept = 0.0;    // farthest from where it was, while the hold may last
+		double atEnd = 0.0;        // the same, a third of a second after the move
+		double firstPose = 0.0;    // the same, on the pose the move came with
+	};
+	// answerAfter: poses from the move to the overlay's frame correction, 0 for none.
+	const auto run = [&](int answerAfter, bool tracker, double ownStep) {
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState state;
+		state.enabledMask = uint64_t{ 1 } << 3;
+		bool sent = driver->TrySetRuntimeState(state);
+		driver->SetDeviceClassForTest(3, tracker ? vr::TrackedDeviceClass_GenericTracker :
+			vr::TrackedDeviceClass_TrackingReference);
+		Result result;
+		vr::HmdVector3d_t before{};
+		for (int i = 0; i < 100 && sent; ++i)
+		{
+			const bool moved = i >= 10;
+			if (answerAfter > 0 && i == 10 + answerAfter)
+			{
+				// The overlay's answer: the old space from the new one.
+				const vr::HmdQuaternion_t back = questcal::driverpose::Multiply(oldTurn,
+					vr::HmdQuaternion_t{ newTurn.w, -newTurn.x, -newTurn.y, -newTurn.z });
+				const auto carried = questcal::driverpose::RotateVector(back, newPlace);
+				state.frames[3].rotation = back;
+				for (int axis = 0; axis < 3; ++axis)
+					state.frames[3].translation.v[axis] = oldPlace[axis] - carried.v[axis];
+				sent = driver->TrySetRuntimeState(state);
+			}
+			driver->SetPoseTimeForTest(50.0 + i * tick);
+			vr::DriverPose_t pose{};
+			pose.poseIsValid = pose.deviceIsConnected = true;
+			pose.result = vr::TrackingResult_Running_OK;
+			pose.qRotation.w = pose.qDriverFromHeadRotation.w = 1.0;
+			pose.qWorldFromDriverRotation = moved ? newTurn : oldTurn;
+			for (int axis = 0; axis < 3; ++axis)
+				pose.vecWorldFromDriverTranslation[axis] = moved ? newPlace[axis] : oldPlace[axis];
+			pose.vecPosition[0] = 0.3 + (moved ? ownStep : 0.0);
+			pose.vecPosition[1] = -0.2;
+			pose.vecPosition[2] = 1.0;
+			driver->HandleDevicePoseUpdated(3, pose);
+			if (i == 0)
+				driver->ResendQuietPosesForTest();
+			if (i == 9)
+				before = world(pose);
+			if (i == 10)
+				result.firstPose = apart(world(pose), before);
+			// 61 poses are 244 ms: inside FrameHoldSeconds.
+			if (moved && i <= 10 + 61 && apart(world(pose), before) > result.worstKept)
+				result.worstKept = apart(world(pose), before);
+			if (i == 99)
+				result.atEnd = apart(world(pose), before);
+		}
+		if (!sent)
+			result.worstKept = result.atEnd = result.firstPose = -1.0;
+		return result;
+	};
+	const Result answered = run(13, true, 0.0), unanswered = run(0, true, 0.0), station = run(0, false, 0.0);
+	const Result jumped = run(0, true, 0.5);
+	char detail[320];
+	snprintf(detail, sizeof detail, "answered after 52 ms: at most %.4f mm away, %.4f mm at the end; no answer: at most "
+		"%.4f mm away for 244 ms, then %.1f mm; a base station: %.1f mm with the move; a tracker that moved 500 mm in its "
+		"space with it: %.1f mm", 1000.0 * answered.worstKept, 1000.0 * answered.atEnd, 1000.0 * unanswered.worstKept,
+		1000.0 * unanswered.atEnd, 1000.0 * station.firstPose, 1000.0 * jumped.firstPose);
+	check("driver: a tracker stays where it was through a base station's new place until the overlay's frame correction, a quarter of a second at most",
+		answered.worstKept >= 0.0 && answered.worstKept < 1.0e-6 && answered.atEnd < 1.0e-6 &&
+			unanswered.worstKept < 1.0e-6 && unanswered.atEnd > 0.08 && station.firstPose > 0.08 && jumped.firstPose > 0.3,
+		detail);
+}
+
 // Devices coming into a frame with no move to follow (TrackerFrameCorrections::
 // Update), replayed against the truth. SteamVR's estimate of each station's pose
 // carries an error, which a frame move multiplies by its delta; a device in a
@@ -4000,6 +4094,7 @@ void RunTrackerFrameCorrectionScenarios(Check check)
 	SmallMoveInEitherOrder(check);
 	SmallChangeReadByThePose(check);
 	DeferredFrameLog(check);
+	FrameMoveHeld(check);
 	CollectionFallback(check);
 	SetupPlacementOnReturn(check);
 	KnockedStationReplacement(check);
