@@ -1,3 +1,4 @@
+#include "../Driver/Logging.h"
 #include "../Driver/PoseFilter.h"
 #include "../Driver/ProtocolValidation.h"
 #include "../Driver/ServerTrackedDeviceProvider.h"
@@ -757,6 +758,8 @@ void RestartScenarios(Check check)
 // each device's poses pass through its filter on the way to the runtime.
 void DriverScenarios(Check check)
 {
+	if (!LogFile)
+		LogFile = stderr;   // the LOG macro writes unconditionally
 	char detail[240];
 	const auto still = []
 	{
