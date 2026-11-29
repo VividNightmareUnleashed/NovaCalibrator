@@ -116,6 +116,13 @@ recordings and the calibration get the pose as it came.
 
 What is held goes out with time whatever the stream does next.
 
+A pose time that stands for 50 ms while poses keep coming is no clock, and
+the stream is read by its capture time from then on, which ends the first two
+rules for it. A lighthouse device whose data is late does that for a moment
+(recorded for 105 to 127 ms, on five devices of eight within an hour), so the
+stream gets its pose time back once that has moved for a tenth of a second
+(`posefilter::PoseTimeProofSeconds`).
+
 ## The Motion Recorder
 
 Everything of it is gated on `Modules::On(CalCtx.modules.motionRecorder)`:

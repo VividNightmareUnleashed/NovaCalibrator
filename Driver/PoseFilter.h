@@ -114,6 +114,13 @@ constexpr double MaxStepSeconds = 0.1;
 // while its poses keep coming does not say when they are from: from then on
 // its capture time is its pose time.
 constexpr double MaxSamePoseSeconds = 0.05;
+// A lighthouse device whose data is late sends its last pose again, with the
+// same pose time, until the data comes: recorded for 105 to 127 ms, on five
+// devices of eight within an hour. That is a clock that stopped, not a stream
+// without one. A stream read by its capture time gets its own pose time back
+// once that has not stood for longer than MaxSamePoseSeconds through this
+// long.
+constexpr double PoseTimeProofSeconds = 0.1;
 // The most that is held back. More than this passes at once, so a stream that
 // is misread as all corrections still follows the device this closely.
 constexpr double MaxHeldMeters = 0.02;
@@ -165,6 +172,12 @@ struct State
 	// What is known of the stream, which outlives a break in it.
 	bool captureIsPoseTime = false;      // the stream's pose time does not move: see MaxSamePoseSeconds
 	double velocityTrust = 0.0;          // how far its velocities account for its movement: see TrustedVelocities
+	// The driver's own pose time of the previous sample, the capture time at
+	// which that pose time first came, and the capture time since which it has
+	// not stood for longer than MaxSamePoseSeconds: see PoseTimeProofSeconds.
+	double driverPoseTime = 0.0;
+	double driverPoseSince = 0.0;
+	double clockMovingSince = 0.0;
 	double captureTime = 0.0;            // of the previous sample
 	double poseTime = 0.0;
 	double poseTimeSince = 0.0;          // the capture time at which that pose time first came
@@ -365,9 +378,49 @@ inline void Restart(State &state)
 {
 	const bool captureIsPoseTime = state.captureIsPoseTime;
 	const double velocityTrust = state.velocityTrust;
+	const double driverPoseTime = state.driverPoseTime, driverPoseSince = state.driverPoseSince;
+	const double clockMovingSince = state.clockMovingSince;
 	Reset(state);
 	state.captureIsPoseTime = captureIsPoseTime;
 	state.velocityTrust = velocityTrust;
+	state.driverPoseTime = driverPoseTime;
+	state.driverPoseSince = driverPoseSince;
+	state.clockMovingSince = clockMovingSince;
+}
+
+// Keeps what the stream's own clock showed with this sample, and says whether
+// a stream read by its capture time has earned its pose time back. Called
+// for every sample that can be used, before its pose time is read.
+inline bool ClockProven(State &state, double captureSeconds, double driverTime)
+{
+	// A capture clock that went back proves nothing of what came before it.
+	if (captureSeconds < state.driverPoseSince || captureSeconds < state.clockMovingSince)
+		state.driverPoseSince = state.clockMovingSince = captureSeconds;
+	const bool moved = driverTime - state.driverPoseTime >= SamePoseSeconds;
+	if (moved)
+	{
+		// The pose time before this one stood until now.
+		if (captureSeconds - state.driverPoseSince > MaxSamePoseSeconds)
+			state.clockMovingSince = captureSeconds;
+		state.driverPoseSince = captureSeconds;
+	}
+	else if (driverTime < state.driverPoseTime - SamePoseSeconds ||
+		captureSeconds - state.driverPoseSince > MaxSamePoseSeconds)
+	{
+		// It went back, or it stands: the proof starts again.
+		state.clockMovingSince = captureSeconds;
+		if (driverTime < state.driverPoseTime - SamePoseSeconds)
+			state.driverPoseSince = captureSeconds;
+	}
+	const double before = state.driverPoseTime;
+	state.driverPoseTime = driverTime;
+	if (!state.captureIsPoseTime || !moved || captureSeconds - state.clockMovingSince < PoseTimeProofSeconds)
+		return false;
+	// The filter's times go over to the driver's clock: the previous sample's
+	// pose time is the one its driver gave it.
+	state.captureIsPoseTime = false;
+	state.poseTime = state.newPoseTime = before;
+	return true;
 }
 
 // Scales what the runtime predicts with. The add-on "OpenVR-SmoothTracking"
@@ -403,6 +456,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		return;
 	}
 
+	ClockProven(state, captureSeconds, captureSeconds + pose.timeOffset);
 	double poseTime = state.captureIsPoseTime ? captureSeconds : captureSeconds + pose.timeOffset;
 	const double sinceCapture = captureSeconds - state.captureTime;
 	bool restart = !state.primed || !(sinceCapture >= 0.0) || sinceCapture > RestartSeconds ||
@@ -412,6 +466,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 	{
 		// The pose time stands still while poses keep coming: it is no clock.
 		state.captureIsPoseTime = true;
+		state.clockMovingSince = captureSeconds;
 		poseTime = captureSeconds;
 		state.poseTime = state.captureTime;
 		state.newPoseTime = state.captureTime;

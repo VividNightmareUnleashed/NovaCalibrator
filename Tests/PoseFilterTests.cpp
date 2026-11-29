@@ -303,6 +303,44 @@ void SmoothingScenarios(Check check)
 	snprintf(detail, sizeof detail, "worst %.2f mm behind, %.3f mm at the end", 1000.0 * worst, 1000.0 * last);
 	check("pose filter: a stream whose pose time never moves is still followed",
 		stuck.state.captureIsPoseTime && worst < 1.0 * (MaxSamePoseSeconds + 2.0 * Tick) + 0.002 && last < 0.0015, detail);
+
+	// A device whose data is late sends its last pose again, with the same pose
+	// time, for 120 ms (recorded on a lighthouse tracker). Its capture time is
+	// its clock from then on, and its own pose time again once that has moved
+	// for PoseTimeProofSeconds: a correction is then held as before.
+	Stream late;
+	late.settings = Release(0.1);
+	Pose resting;
+	resting.position[0] = 1.0;
+	for (int i = 0; i < 50; ++i)
+		late.New(resting);
+	for (int i = 1; i <= 30; ++i)
+		late.Send(resting, 0.0072 + i * Tick);
+	const bool stopped = late.state.captureIsPoseTime;
+	late.New(resting, 31 * Tick);
+	for (int i = 0; i < 20; ++i)
+		late.New(resting);
+	const bool notYet = late.state.captureIsPoseTime;
+	for (int i = 0; i < 10; ++i)
+		late.New(resting);
+	const bool back = !late.state.captureIsPoseTime;
+	Pose nudged = resting;
+	nudged.position[1] += 0.005;
+	const double heldAgain = Distance(late.Again(nudged).position, resting.position);
+	// A pose time that moves in steps of 60 ms is no clock at any time.
+	State coarse;
+	for (int i = 0; i < 1000; ++i)
+	{
+		const double capture = 10.0 + i * Tick;
+		Pose stepped;
+		stepped.timeOffset = 10.0 + 0.06 * std::floor(i / 15.0) - capture;
+		Apply(coarse, Release(0.1), capture, true, stepped);
+	}
+	snprintf(detail, sizeof detail, "capture time after 120 ms of one pose time %d, 80 ms after the clock moved again %d, "
+		"120 ms after %d; a 5 mm correction then goes out %.4f mm; steps of 60 ms: capture time %d",
+		stopped, notYet, !back, 1000.0 * heldAgain, coarse.captureIsPoseTime);
+	check("pose filter: a device whose data was late for a moment gets its pose time back, and a clock that stands does not",
+		stopped && notYet && back && heldAgain < 0.0002 && coarse.captureIsPoseTime, detail);
 }
 
 void ReleaseScenarios(Check check)
