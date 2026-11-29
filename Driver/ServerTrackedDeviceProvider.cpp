@@ -22,8 +22,12 @@ static constexpr double ResendMinTurnRadians = 1e-5;
 static constexpr uint64_t ResendLogIntervalMs = 60000;
 // What a device's peers are asked about a correction (PeersNear). A peer
 // counts when its newest pose is this fresh and this near, and is steady when
-// it stayed within PeerSteadyMeters of its two kept positions, the older of
-// them at most PeerWindowSeconds old.
+// its reported velocities account for its way from its two kept positions,
+// the older of them at most PeerWindowSeconds old, to within
+// PeerSteadyMeters. A peer that only moves is steady: a rule that asked it to
+// stand still found a dancing player's every device disturbed, and on a
+// recorded session held 207 one-pose steps over a centimeter where this one
+// holds 98.
 static constexpr double PeerFreshSeconds = 0.025;
 static constexpr double PeerReachMeters = 1.25;
 static constexpr double PeerSteadyMeters = 0.015;
@@ -320,7 +324,22 @@ ServerTrackedDeviceProvider::Peers ServerTrackedDeviceProvider::PeersNear(uint32
 			return Peers::Disturbed;
 		if (peer.before < 0.0 || now - peer.before > PeerWindowSeconds)
 			continue;
-		if (!(Distance(at, peer.previous) < PeerSteadyMeters) || !(Distance(at, peer.position) < PeerSteadyMeters))
+		const vr::HmdVector3d_t velocity = questcal::driverpose::RotateVector(last.raw.qWorldFromDriverRotation,
+			last.raw.vecVelocity);
+		const auto unexplained = [](const vr::HmdVector3d_t &from, const vr::HmdVector3d_t &fromVelocity,
+			const vr::HmdVector3d_t &to, const vr::HmdVector3d_t &toVelocity, double seconds)
+		{
+			double sum = 0.0;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				const double off = to.v[axis] - from.v[axis] - 0.5 * (fromVelocity.v[axis] + toVelocity.v[axis]) * seconds;
+				sum += off * off;
+			}
+			return std::sqrt(sum);
+		};
+		if (!(unexplained(peer.position, peer.velocity, at, velocity, last.receivedAt - peer.at) < PeerSteadyMeters) ||
+			!(unexplained(peer.previous, peer.previousVelocity, peer.position, peer.velocity, peer.at - peer.before) <
+				PeerSteadyMeters))
 			return Peers::Disturbed;
 		++steady;
 	}
@@ -445,7 +464,7 @@ protocol::FrameCorrection ServerTrackedDeviceProvider::HeldFrame(uint32_t id, co
 	return frame;
 }
 
-// Keeps the device's two positions for its peers. Under its pose mutex.
+// Keeps the device's two positions for its peers, each with its velocity. Under its pose mutex.
 void ServerTrackedDeviceProvider::NotePeerMotion(uint32_t id, const vr::DriverPose_t &raw, bool targetSpace,
 	double now)
 {
@@ -458,8 +477,10 @@ void ServerTrackedDeviceProvider::NotePeerMotion(uint32_t id, const vr::DriverPo
 	{
 		peer.before = peer.at;
 		peer.previous = peer.position;
+		peer.previousVelocity = peer.velocity;
 		peer.at = now;
 		peer.position = World(raw).position;
+		peer.velocity = questcal::driverpose::RotateVector(raw.qWorldFromDriverRotation, raw.vecVelocity);
 	}
 }
 

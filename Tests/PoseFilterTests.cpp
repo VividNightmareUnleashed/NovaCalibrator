@@ -1168,6 +1168,44 @@ void DriverScenarios(Check check)
 	check("pose filter: a correction beside two steady trackers is held as a recovery whatever the tracking result before it",
 		std::abs(inProgress) < 1e-8 && std::abs(normalTracking) < 1e-8 && std::abs(normalSparse - 0.04) < 1e-8,
 		detail);
+	// The peers move at a meter a second through the correction, as a dancing
+	// player's do. With that speed reported they are steady and the correction
+	// is held whole. With none reported their way is a step of their own, and
+	// the ordinary limit stays.
+	const auto beside = [&](bool reported) {
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState plan;
+		plan.filterMask = uint64_t{1} << 3;
+		plan.filter.releaseCorrections = 1;
+		driver->TrySetRuntimeState(plan);
+		const auto send = [&](uint32_t id, double at, double x, double velocity, double age) {
+			driver->SetPoseTimeForTest(at);
+			auto pose = still();
+			pose.vecPosition[0] = x;
+			pose.vecVelocity[0] = velocity;
+			pose.poseTimeOffset = age;
+			driver->HandleDevicePoseUpdated(id, pose);
+			return pose.vecPosition[0];
+		};
+		for (uint32_t id = 3; id <= 6; ++id)
+		{
+			driver->SetDeviceClassForTest(id, vr::TrackedDeviceClass_GenericTracker, 1);
+			send(id, 1.0, 0.0, id == 3 || !reported ? 0.0 : 1.0, 0.0);
+		}
+		driver->ResendQuietPosesForTest();
+		for (int i = 1; i <= 30; ++i)
+		{
+			send(3, 1.0 + i * Tick, 0.0, 0.0, 0.0);
+			for (uint32_t id = 4; id <= 6; ++id)
+				send(id, 1.0 + i * Tick, i * Tick, reported ? 1.0 : 0.0, 0.0);
+		}
+		return send(3, 1.0 + 30 * Tick + 0.0002, 0.06, 0.0, -0.0002);
+	};
+	const double besideMoving = beside(true), besideStepping = beside(false);
+	snprintf(detail, sizeof detail, "60 mm goes out %.2f mm beside trackers that move at 1 m/s and report it, %.1f mm beside "
+		"trackers that report no speed for the same way", besideMoving * 1000.0, besideStepping * 1000.0);
+	check("pose filter: peers that move as their velocities say are steady, and peers that step are not",
+		std::abs(besideMoving) < 1e-8 && std::abs(besideStepping - 0.04) < 1e-8, detail);
 	// 25.1 ms on, the peers' poses are too old to count and the recovery is
 	// still watched: peers that say nothing are not peers that moved.
 	const auto unasked = recovery(0, 13, 0.1036, false, true, 0.0251);

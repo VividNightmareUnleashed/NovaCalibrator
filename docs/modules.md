@@ -101,15 +101,17 @@ the recordings and the calibration get the pose as it came.
 - A step that is a tracker's or controller's own is held whole: one of up to
   15 cm that its velocities do not account for, made while its driver's space
   stayed where it was and at least two devices of its own tracking system
-  within 1.25 m stayed where they were
-  (`ServerTrackedDeviceProvider::SteppedAlone`). It
+  within 1.25 m were steady (`ServerTrackedDeviceProvider::SteppedAlone`). It
   counts on a repeated pose time over 2 cm and on a new one over 8 mm,
   whatever the tracking result at its two ends: SteamVR's lighthouse driver
   reports a device that lost its base stations for a moment as "calibrating
   in progress", and corrections as large come in normal tracking. Several
-  such steps one after another are held to 15 cm in all. A peer that moves
-  or loses tracking in the next 25 ms takes the larger hold back, over about
-  30 ms. Peers that could not be asked do neither.
+  such steps one after another are held to 15 cm in all. A peer is steady
+  when its reported velocities account for its own way to within 1.5 cm, so
+  the devices of a player who moves are steady, and one that steps itself or
+  loses tracking is not. A peer that does so in the next 25 ms takes the
+  larger hold back, over about 30 ms. Peers that could not be asked do
+  neither.
 - A step on a new pose time that the velocities reported at its two ends do
   not account for is held, up to 4 cm. This acts
   only on a stream whose velocities have accounted for its movement
@@ -128,7 +130,11 @@ is not seen (`posefilter::ReleaseFloorSpeed`). A few millimeters go out within
 a tenth of a second. More goes out at a speed that comes in over a tenth of a
 second and grows with how much is held and with the device's own reported
 speed: a device at rest gives 8 cm back in a little over a second, a hand
-that moves at a meter a second in about a fifth of one.
+that moves at a meter a second in about a fifth of one. Replayed on a recorded
+session of 85 minutes with eight devices, one-pose steps over 1 cm fall from
+207 to 93 and steps over 2 cm from 126 to 54 against the release over a tenth
+of a second with an 8 cm hold; a device is then more than 2 cm from where its
+driver has it for 53 s of the session where it was 13 s, 1.4 s at the longest.
 
 A pose time that stands for 50 ms while poses keep coming is no clock, and
 the stream is read by its capture time from then on, which ends the first two

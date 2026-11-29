@@ -183,13 +183,15 @@ private:
 	// "Soften jumps" holds back more of the correction a tracker or controller
 	// makes as its tracking comes back, when the other devices of its tracking
 	// system say that nothing else moved (posefilter::MaxRecoveryHeldMeters). For
-	// that, each such device keeps two of its recent world positions, taken a
-	// sixtieth of a second apart under its pose mutex, so that a driver with
-	// 500 poses a second is compared over the same time as one with 60.
+	// that, each such device keeps two of its recent world positions and the
+	// velocities reported with them, taken a sixtieth of a second apart under
+	// its pose mutex, so that a driver with 500 poses a second is compared
+	// over the same time as one with 60.
 	struct PeerMotion
 	{
 		double at = -1.0, before = -1.0;
 		vr::HmdVector3d_t position{}, previous{};
+		vr::HmdVector3d_t velocity{}, previousVelocity{};
 		bool targetSpace = false;
 	};
 	PeerMotion peerMotion[vr::k_unMaxTrackedDeviceCount];
