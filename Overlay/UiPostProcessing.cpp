@@ -455,22 +455,22 @@ void OneEuroPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<L
 
 void SoftenJumpsPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Listed> &listed)
 {
-	AddPaneTitle(b, pane, "Soften jumps", nullptr, nullptr);
+	AddPaneTitle(b, pane, "Jumps", nullptr, nullptr);
 	YGNodeRef note = AddNote(b, pane, 14.0f, ui::Icon::Info, ui::col::Link, kNoteFill, kNoteEdge);
-	AddParagraph(b, note, Tr("SteamVR corrects the position of a tracker many times each second. You see a large "
-		"correction as a jump."), 0.0f);
-	AddParagraph(b, note, Tr("With this filter, the tracker moves to its new position in a tenth of a second. During "
-		"this time, the tracker is not at its measured position."), 8.0f);
-	AddParagraph(b, note, Tr("The filter adds no delay to a movement, but it can make mistakes. Then a fast movement "
-		"looks soft for a moment."), 8.0f);
+	AddParagraph(b, note, Tr("SteamVR corrects the position of a tracker many times each second. A large correction "
+		"is a jump."), 0.0f);
+	AddParagraph(b, note, Tr("\"Soften\" moves the tracker to its new position in a tenth of a second."), 8.0f);
+	AddParagraph(b, note, Tr("\"Hide\" moves the tracker slowly. The tracker can be some centimeters from its position "
+		"for a second or two."), 8.0f);
 
 	using namespace postprocessart;
 	const bool on = CalCtx.postProcessing.softenJumps;
 	AddOptions(b, pane, paneInnerW, {
 		{ "Off", false, JumpsOff, static_cast<int>(std::size(JumpsOff)) },
-		{ "On", true, JumpsOn, static_cast<int>(std::size(JumpsOn)) } },
-		on ? 1 : 0,
-		[](int picked) { EditSettings([picked](pp::Settings &s) { s.softenJumps = picked == 1; }); });
+		{ "Soften", true, JumpsOn, static_cast<int>(std::size(JumpsOn)) },
+		{ "Hide", false, JumpsOn, static_cast<int>(std::size(JumpsOn)) } },
+		!on ? 0 : CalCtx.postProcessing.hideJumps ? 2 : 1,
+		[](int picked) { EditSettings([picked](pp::Settings &s) { s.softenJumps = picked != 0; s.hideJumps = picked == 2; }); });
 	if (on)
 		AddDevicesRow(b, pane, paneInnerW, listed);
 }
@@ -742,8 +742,9 @@ float BuildPostProcessingPage(const VRState &state, ImVec2 origin, float width)
 		if (FilterRow("##filterclassic", b.fl.Rect(rows[1]), ui::Icon::FilterClassic, "Classic", false,
 			waits ? "Paused" : classicOn ? "On" : "Off", waits, g_filterPane == FilterPane::Classic))
 			g_filterPane = FilterPane::Classic;
-		if (FilterRow("##filterjumps", b.fl.Rect(rows[2]), ui::Icon::FilterJumps, "Soften jumps", false,
-			settings.softenJumps ? "On" : "Off", false, g_filterPane == FilterPane::SoftenJumps))
+		if (FilterRow("##filterjumps", b.fl.Rect(rows[2]), ui::Icon::FilterJumps, "Jumps", false,
+			!settings.softenJumps ? "Off" : settings.hideJumps ? "Hide" : "Soften", false,
+			g_filterPane == FilterPane::SoftenJumps))
 			g_filterPane = FilterPane::SoftenJumps;
 	});
 	switch (g_filterPane)

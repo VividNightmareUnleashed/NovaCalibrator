@@ -104,11 +104,20 @@ Settings Smooth(double minCutoff = 1.0, double gain = 160.0)
 	return settings;
 }
 
+// "Hide", which most of the scenarios below are about; "Soften" has its own.
 Settings Release(double seconds = 0.1)
 {
 	Settings settings;
 	settings.releaseCorrections = true;
+	settings.hideJumps = true;
 	settings.releaseSeconds = seconds;
+	return settings;
+}
+
+Settings Soften()
+{
+	Settings settings = Release();
+	settings.hideJumps = false;
 	return settings;
 }
 
@@ -580,6 +589,40 @@ void JumpScenarios(Check check)
 			std::abs(lonePair(0.035, false, true)) < 1e-10 && std::abs(lonePair(0.12, true, true)) < 1e-10 &&
 			pair(Tick, 0.12, 0.0) == 0.12 && lonePair(0.2, true, true) == 0.2, detail);
 
+	// "Soften" keeps the pose near the device: a jump goes out over 25 ms, an
+	// own step is held to eight centimetres, and that limit is given once and
+	// again a fifth of a second later, so that one step after another does not
+	// keep the pose that far behind.
+	const auto soft = [](State &state, double time, double position, double velocity, bool own) {
+		vr::DriverPose_t pose{};
+		pose.poseIsValid = true;
+		pose.result = vr::TrackingResult_Running_OK;
+		pose.qRotation.w = 1.0;
+		pose.vecPosition[0] = position;
+		pose.vecVelocity[0] = velocity;
+		questcal::driverfilter::Apply(Soften(), state, time, pose, own);
+		return pose.vecPosition[0];
+	};
+	State softHand = trusted();
+	soft(softHand, 1.0, 0.0, 0.56, false);
+	const double softFirst = soft(softHand, 1.004, 0.0306, 0.56, false);
+	const double softLater = soft(softHand, 1.029, 0.0446, 0.56, false);
+	State softOwn = trusted();
+	soft(softOwn, 3.0, 0.0, 0.0, false);
+	const double softHold = soft(softOwn, 3.0 + Tick, 0.12, 0.0, true);
+	for (int i = 2; i <= 25; ++i)
+		soft(softOwn, 3.0 + i * Tick, 0.12, 0.0, false);
+	const double softSoon = soft(softOwn, 3.0 + 26 * Tick, 0.24, 0.0, true);
+	for (int i = 27; i <= 75; ++i)
+		soft(softOwn, 3.0 + i * Tick, 0.24, 0.0, false);
+	const double softAfterWait = soft(softOwn, 3.0 + 76 * Tick, 0.36, 0.0, true);
+	snprintf(detail, sizeof detail, "a jump of 28 mm: %.2f mm left 25 ms later; own steps of 120 mm: %.1f mm behind at the "
+		"first, %.1f mm 0.1 s later, %.1f mm 0.3 s later", (0.0446 - softLater) * 1000.0, (0.12 - softHold) * 1000.0,
+		(0.24 - softSoon) * 1000.0, (0.36 - softAfterWait) * 1000.0);
+	check("pose filter: \"Soften\" lets a jump out over 25 ms and holds an own step to eight centimetres, once in a fifth of a second",
+		std::abs(softFirst - 0.00224) < 1e-10 && std::abs(0.0446 - softLater - (0.0306 - softFirst) / std::exp(1.0)) < 1e-9 &&
+			std::abs(softHold - 0.04) < 1e-10 && softSoon > 0.235 && std::abs(softAfterWait - 0.28) < 1e-6, detail);
+
 	// One such step after another: together they are held to fifteen
 	// centimetres, the rest of a step passes, and a later step does not cut
 	// what the earlier one was allowed.
@@ -603,8 +646,8 @@ void JumpScenarios(Check check)
 		"later; corrections of 60 mm: %.1f mm behind, then %.1f mm 0.1 s later", 1000.0 * (0.12 - firstHold),
 		1000.0 * (0.24 - soon), 1000.0 * (0.36 - afterWait), 1000.0 * (0.06 - firstCorrection), 1000.0 * (0.12 - soonCorrection));
 	check("pose filter: own steps one after another are held to fifteen centimetres in all",
-		std::abs(firstHold) < 1e-10 && std::abs(0.24 - soon - MaxRecoveryHeldMeters) < 1e-10 &&
-			std::abs(0.36 - afterWait - MaxRecoveryHeldMeters) < 1e-10 && std::abs(firstCorrection) < 1e-10 &&
+		std::abs(firstHold) < 1e-10 && std::abs(0.24 - soon - MaxHiddenHeldMeters) < 1e-10 &&
+			std::abs(0.36 - afterWait - MaxHiddenHeldMeters) < 1e-10 && std::abs(firstCorrection) < 1e-10 &&
 			0.12 - soonCorrection > 0.10 && 0.12 - soonCorrection < 0.12, detail);
 
 	// A jump, a correction after it at the same pose time, then tracking that
@@ -1093,13 +1136,14 @@ void DriverScenarios(Check check)
 	// `limited` is the tracking result the device has before it (normal
 	// tracking: the correction comes with no loss before it), and `later`
 	// takes its ten poses after the two.
+	uint32_t jumps = protocol::ReleaseHide;
 	const auto recovery = [&](int peerOrder, uint32_t last, double step, bool newTimestamp, bool sharedSpace = true,
 		double next = Tick, vr::ETrackingResult limited = vr::TrackingResult_Calibrating_OutOfRange,
 		std::vector<double> *later = nullptr) {
 		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
 		protocol::SetRuntimeState plan;
 		plan.filterMask = uint64_t{1} << 3;
-		plan.filter.releaseCorrections = 1;
+		plan.filter.releaseCorrections = jumps;
 		driver->TrySetRuntimeState(plan);
 		const auto send = [&](uint32_t id, double at, double x, bool lost, double age) {
 			driver->SetPoseTimeForTest(at);
@@ -1133,8 +1177,15 @@ void DriverScenarios(Check check)
 		return std::make_pair(first, second);
 	};
 	const auto isolated = recovery(0, 13, 0.1036, false);
+	// The driver is asked for "Soften" or for "Hide": 80 mm of the 103.6 are held, or all of it.
+	jumps = protocol::ReleaseSoften;
+	const auto softened = recovery(0, 13, 0.1036, false);
+	jumps = protocol::ReleaseHide;
+	snprintf(detail, sizeof detail, "of 103.6 mm, %.1f mm goes out at once with \"Soften\" and %.2f mm with \"Hide\"",
+		softened.first * 1000.0, isolated.first * 1000.0);
 	check("pose filter: a valid out-of-range recovery beside two steady trackers is held whole and let out slowly",
-		std::abs(isolated.first) < 1e-8 && isolated.second > isolated.first && isolated.second < 0.001, "");
+		std::abs(isolated.first) < 1e-8 && isolated.second > isolated.first && isolated.second < 0.001 &&
+			std::abs(softened.first - 0.0236) < 1e-8 && softened.second > softened.first && softened.second < 0.04, detail);
 	// A peer that stepped before it leaves the ordinary hold. One that steps
 	// after it takes the extra hold back over some poses: in one pose it was
 	// a step of 84 mm, which is the step the hold is there to remove.
@@ -1176,7 +1227,7 @@ void DriverScenarios(Check check)
 		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
 		protocol::SetRuntimeState plan;
 		plan.filterMask = uint64_t{1} << 3;
-		plan.filter.releaseCorrections = 1;
+		plan.filter.releaseCorrections = protocol::ReleaseHide;
 		driver->TrySetRuntimeState(plan);
 		const auto send = [&](uint32_t id, double at, double x, double velocity, double age) {
 			driver->SetPoseTimeForTest(at);

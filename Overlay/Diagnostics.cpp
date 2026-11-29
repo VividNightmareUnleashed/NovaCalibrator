@@ -578,7 +578,7 @@ void DescribeModules(std::ostream &out, const CalibrationContext &ctx)
 	static const char *const strengths[] = { "off", "light", "medium", "strong" };
 	static_assert(sizeof strengths / sizeof *strengths == questcal::postprocess::StrengthCount, "name every strength");
 	out << "post processing settings: switch " << OnOff(filters.enabled) << ", one euro "
-		<< strengths[static_cast<int>(filters.oneEuro)] << ", soften jumps " << OnOff(filters.softenJumps)
+		<< strengths[static_cast<int>(filters.oneEuro)] << ", jumps " << (!filters.softenJumps ? "off" : filters.hideJumps ? "hide" : "soften")
 		<< ", device choices " << filters.filtered.size() << ", classic values " << filters.classic.size()
 		<< ", classic paused " << OnOff(ctx.classicPaused) << ", other add-ons: "
 		<< (ctx.otherAddOns.noEffect ? "no effect on filtered devices" : "in effect, the driver cannot get behind them")

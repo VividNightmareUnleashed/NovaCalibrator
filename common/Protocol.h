@@ -22,8 +22,10 @@ namespace protocol
 	// request was refused, and reports which devices reach the pose hook. v12
 	// reports another module's code running ahead of the hooks. v13 carries the
 	// pose filters, and counts the poses whose motion that code had changed and
-	// that got their own back.
-	const uint32_t Version = 13;
+	// that got their own back. v14 gives PoseFilter::releaseCorrections a third
+	// value: a v13 driver refuses a state that holds it, and a refused state
+	// ends the calibration, where a version mismatch only asks for a restart.
+	const uint32_t Version = 14;
 	const uint32_t PoseHook005 = 1u << 0;
 	const uint32_t PoseHook006 = 1u << 1;
 	// IVRDriverContext::GetGenericInterface, in HookStatus's hook masks only.
@@ -186,13 +188,17 @@ namespace protocol
 		}
 	};
 
+	// PoseFilter::releaseCorrections: what is held of a jump goes out fast and
+	// stays near the device's own place, or goes out so that it is not seen.
+	constexpr uint32_t ReleaseSoften = 1, ReleaseHide = 2;
+
 	// How the driver post-processes the forwarded poses of the devices in
 	// SetRuntimeState::filterMask (Driver/PoseFilter.h says what each value
 	// does). Defaults are the filter the overlay calls "Medium", switched off.
 	struct PoseFilter
 	{
 		uint32_t smooth = 0;               // canonical wire flag: validation requires 0 or 1
-		uint32_t releaseCorrections = 0;   // canonical wire flag: validation requires 0 or 1
+		uint32_t releaseCorrections = 0;   // 0 off, ReleaseSoften or ReleaseHide: validation takes no other
 		double minCutoffHz = 1.0;
 		double speedGain = 160.0;          // Hz for each m/s
 		double turnMinCutoffHz = 1.0;

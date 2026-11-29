@@ -43,7 +43,7 @@ struct AtomicSettings
 	void Store(const protocol::PoseFilter &filter, bool filtered, double predictionCut) noexcept
 	{
 		smooth.store(filtered && filter.smooth ? 1u : 0u, std::memory_order_release);
-		releaseCorrections.store(filtered && filter.releaseCorrections ? 1u : 0u, std::memory_order_release);
+		releaseCorrections.store(filtered ? filter.releaseCorrections : 0u, std::memory_order_release);
 		minCutoffHz.store(filter.minCutoffHz, std::memory_order_release);
 		speedGain.store(filter.speedGain, std::memory_order_release);
 		turnMinCutoffHz.store(filter.turnMinCutoffHz, std::memory_order_release);
@@ -56,7 +56,9 @@ struct AtomicSettings
 	{
 		posefilter::Settings settings;
 		settings.smooth = smooth.load(std::memory_order_acquire) != 0;
-		settings.releaseCorrections = releaseCorrections.load(std::memory_order_acquire) != 0;
+		const uint32_t release = releaseCorrections.load(std::memory_order_acquire);
+		settings.releaseCorrections = release != 0;
+		settings.hideJumps = release == protocol::ReleaseHide;
 		settings.minCutoffHz = minCutoffHz.load(std::memory_order_acquire);
 		settings.speedGain = speedGain.load(std::memory_order_acquire);
 		settings.turnMinCutoffHz = turnMinCutoffHz.load(std::memory_order_acquire);

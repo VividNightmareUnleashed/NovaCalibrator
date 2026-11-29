@@ -57,6 +57,10 @@ struct Settings
 	// reported velocities do not account for, is held back too and let out
 	// sooner (MotionReleaseSeconds).
 	bool releaseCorrections = false;
+	// With releaseCorrections: what is held goes out so that it is not seen
+	// ("Hide"), where it otherwise goes out fast and stays near the device's
+	// own place ("Soften"). See ReleaseFloorSpeed.
+	bool hideJumps = false;
 	double releaseSeconds = 0.1;
 
 	// The reported velocities times this, as the add-on "OpenVR-SmoothTracking"
@@ -131,18 +135,30 @@ constexpr double MaxHeldMeters = 0.02;
 // tracking was limited were as large. The filter cannot tell that from the room
 // moving, so only its caller, which sees the other devices, asks for this
 // limit (`alone`), for a correction and for a jump on a new pose time alike.
-// The whole of such a step is held, and of several one after another as much
-// as this: one recorded hand made three within 20 ms, 15 cm in all, and with
-// 8 cm held the rest went out as two steps of 14 and 19 mm. A correction over
-// MaxRecoveryStepMeters is never held this far. The limit stays for as long
-// as that much is held, and no longer.
-constexpr double MaxRecoveryHeldMeters = 0.15;
+// "Soften" holds MaxRecoveryHeldMeters of it, and the part over MaxHeldMeters
+// goes out over RecoveryDecaySeconds. "Hide" holds the whole of such a step,
+// and of several one after another MaxHiddenHeldMeters: one recorded hand
+// made three within 20 ms, 15 cm in all, and with 8 cm held the rest went out
+// as two steps of 14 and 19 mm. Its limit stays for as long as that much is
+// held, and no longer. A correction over MaxRecoveryStepMeters is never held
+// this far by either.
+constexpr double MaxRecoveryHeldMeters = 0.08;
+constexpr double MaxHiddenHeldMeters = 0.15;
 constexpr double MaxRecoveryStepMeters = 0.15;
+constexpr double RecoveryDecaySeconds = 0.045;
 // A caller that finds the device's peers moved too takes that larger limit
 // back (WithdrawRecovery). What it held goes out over this time: at once, it
-// was a step of up to 13 cm in one pose, which is the step the hold is for.
-constexpr double RecoveryWithdrawSeconds = 0.030;
-// What is held goes out so that it is not seen. Up to ReleaseFloorSpeed it
+// was a step of up to 6 cm in one pose ("Soften") or 13 cm ("Hide"), which is
+// the step the hold is for.
+constexpr double RecoveryWithdrawSeconds = 0.010;
+constexpr double HiddenWithdrawSeconds = 0.030;
+// "Soften" gives the larger limit once, and again only this long after: a
+// device that finds its place again makes one correction after another for a
+// third of a second (recorded: 91 mm over 359 ms), and a limit renewed by
+// each of them kept the pose that far behind for all of it. "Hide" is meant
+// to.
+constexpr double RecoveryAgainSeconds = 0.2;
+// "Hide": what is held goes out so that it is not seen. Up to ReleaseFloorSpeed it
 // goes out as fast as its own release time gives (a correction of a few
 // millimeters is out in a tenth of a second, as it always was). More than
 // that goes out at a speed that grows with how much is held, over
@@ -358,11 +374,12 @@ inline void TakeBack(double held[3], double change[3])
 // would otherwise leave the pose on the far side by the whole hold.
 // `alone` is the caller's word that nothing near the device moved with it:
 // the pair is then judged whatever its tracking. `larger` holds it to the
-// larger limits of a recovery. `most` is what may be held now when it is more
-// than the rule's own limit: a hold that was allowed is not cut by the next
-// small jump. True when a jump was held to the larger limits.
+// larger limits of a recovery, of which `largest` is the most held. `most` is
+// what may be held now when it is more than the rule's own limit: a hold that
+// was allowed is not cut by the next small jump. True when a jump was held to
+// the larger limits.
 inline bool HoldUnexplainedStep(State &state, const Pose &pose, double seconds, bool judged, bool alone = false,
-	bool larger = false, double most = 0.0)
+	bool larger = false, double largest = MaxRecoveryHeldMeters, double most = 0.0)
 {
 	double step[3], unexplained[3];
 	for (int i = 0; i < 3; ++i)
@@ -397,7 +414,7 @@ inline bool HoldUnexplainedStep(State &state, const Pose &pose, double seconds, 
 		return false;
 	for (int i = 0; i < 3; ++i)
 		state.heldMotion[i] += unexplained[i];
-	LimitLength(state.heldMotion, larger ? MaxRecoveryHeldMeters : most > MaxMotionHeldMeters ? most : MaxMotionHeldMeters);
+	LimitLength(state.heldMotion, larger ? largest : most > MaxMotionHeldMeters ? most : MaxMotionHeldMeters);
 	return larger;
 }
 
@@ -606,19 +623,41 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 			state.heldPosition[2] + state.heldMotion[2] };
 		const double mostOut = (ReleaseFloorSpeed + eased * (Length3(heldBefore) / ReleaseStillSeconds +
 			HideSpeedShare * Length3(pose.velocity))) * sinceCapture;
-		LetOut(state.heldPosition, sinceCapture, settings.releaseSeconds, mostOut);
-		LetOut(state.heldMotion, sinceCapture, MotionReleaseSeconds, mostOut);
-		// The larger limit goes down with what is held, and at once when the
-		// caller took it back.
+		const bool hide = settings.hideJumps;
+		if (hide)
+		{
+			LetOut(state.heldPosition, sinceCapture, settings.releaseSeconds, mostOut);
+			LetOut(state.heldMotion, sinceCapture, MotionReleaseSeconds, mostOut);
+		}
+		else
+		{
+			const double keepJump = std::exp(-sinceCapture / MotionReleaseSeconds);
+			for (int i = 0; i < 3; ++i)
+			{
+				state.heldPosition[i] *= keep;
+				state.heldMotion[i] *= keepJump;
+			}
+		}
 		const double heldNow[3] = { state.heldPosition[0] + state.heldMotion[0], state.heldPosition[1] + state.heldMotion[1],
 			state.heldPosition[2] + state.heldMotion[2] };
-		const double over = Length3(heldNow) - MaxHeldMeters;
-		if (state.recoveryAllowance > over)
-			state.recoveryAllowance = over > 0.0 ? over : 0.0;
-		if (state.recoveryWithdrawn)
-			state.recoveryAllowance *= std::exp(-sinceCapture / RecoveryWithdrawSeconds);
+		if (hide)
+		{
+			// The larger limit goes down with what is held, and fast when the
+			// caller took it back.
+			const double over = Length3(heldNow) - MaxHeldMeters;
+			if (state.recoveryAllowance > over)
+				state.recoveryAllowance = over > 0.0 ? over : 0.0;
+			if (state.recoveryWithdrawn)
+				state.recoveryAllowance *= std::exp(-sinceCapture / HiddenWithdrawSeconds);
+		}
+		else
+			state.recoveryAllowance *= std::exp(-sinceCapture /
+				(state.recoveryWithdrawn ? RecoveryWithdrawSeconds : RecoveryDecaySeconds));
 		const double sincePose = poseTime - state.poseTime;
-		const bool larger = alone;
+		// See RecoveryAgainSeconds. A capture clock that went back starts the
+		// filter again, and with it this.
+		const bool larger = alone && (hide || !(captureSeconds - state.recoveryTime < RecoveryAgainSeconds));
+		const double largest = hide ? MaxHiddenHeldMeters : MaxRecoveryHeldMeters;
 		if (again)
 		{
 			double correction[3] = { pose.position[0] - state.rawPosition[0], pose.position[1] - state.rawPosition[1],
@@ -633,7 +672,7 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 			Log(both, state.heldTurn);
 			if (larger)
 			{
-				state.recoveryAllowance = MaxRecoveryHeldMeters - MaxHeldMeters;
+				state.recoveryAllowance = largest - MaxHeldMeters;
 				state.recoveryTime = captureSeconds;
 				state.recoveryWithdrawn = false;
 			}
@@ -642,9 +681,9 @@ inline void Apply(State &state, const Settings &settings, double captureSeconds,
 		{
 			const bool timed = !state.captureIsPoseTime && sinceCapture <= MaxMotionArrivalGap;
 			if (HoldUnexplainedStep(state, pose, sincePose, timed && state.motionReference && normalTracking,
-				timed && alone, timed && larger, MaxHeldMeters + state.recoveryAllowance))
+				timed && alone, timed && larger, largest, hide ? MaxHeldMeters + state.recoveryAllowance : 0.0))
 			{
-				state.recoveryAllowance = MaxRecoveryHeldMeters - MaxHeldMeters;
+				state.recoveryAllowance = largest - MaxHeldMeters;
 				state.recoveryTime = captureSeconds;
 				state.recoveryWithdrawn = false;
 			}

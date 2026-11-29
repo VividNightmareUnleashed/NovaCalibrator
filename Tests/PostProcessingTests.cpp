@@ -151,9 +151,25 @@ void PlanScenarios(Check check)
 			questcal::driverinput::PoseFilterState validated;
 			accepted += questcal::driverinput::ValidatePoseFilters(state, validated) && validated.filterMask == plan.filterMask;
 		}
-	snprintf(detail, sizeof detail, "%d of 8 plans are the measured filter, and the driver accepts %d", matched, accepted);
+	// "Hide" is the third value of the same field, and a fourth is refused.
+	settings.softenJumps = true;
+	settings.hideJumps = true;
+	const DriverPlan hidden = PlanFor(settings, room, true, false);
+	settings.softenJumps = false;
+	const DriverPlan hiddenOff = PlanFor(settings, room, true, false);
+	settings.hideJumps = false;
+	protocol::SetRuntimeState asked;
+	asked.filter = hidden.filter;
+	questcal::driverinput::PoseFilterState taken;
+	const bool hideTaken = questcal::driverinput::ValidatePoseFilters(asked, taken);
+	asked.filter.releaseCorrections = protocol::ReleaseHide + 1;
+	const bool moreRefused = !questcal::driverinput::ValidatePoseFilters(asked, taken);
+	snprintf(detail, sizeof detail, "%d of 8 plans are the measured filter, and the driver accepts %d; \"Hide\" asks for %u "
+		"(%u with jumps off), taken %d, one more refused %d", matched, accepted, hidden.filter.releaseCorrections,
+		hiddenOff.filter.releaseCorrections, hideTaken, moreRefused);
 	check("post processing: each strength asks for its measured filter, and the driver accepts every plan",
-		matched == 8 && accepted == 8, detail);
+		matched == 8 && accepted == 8 && hidden.filter.releaseCorrections == protocol::ReleaseHide &&
+			hiddenOff.filter.releaseCorrections == 0 && hideTaken && moreRefused, detail);
 
 	// While OpenVR-SmoothTracking runs ahead, "Classic" takes nothing more off
 	// and the other two filters stay.
@@ -218,6 +234,7 @@ void RecordScenarios(Check check)
 	record.postProcessing.enabled = true;
 	record.postProcessing.oneEuro = Strength::Strong;
 	record.postProcessing.softenJumps = false;
+	record.postProcessing.hideJumps = true;
 	SetFiltered(record.postProcessing, "LHR-LEFT", true);
 	SetFiltered(record.postProcessing, "LHR-HIP", false);
 	SetClassicPercent(record.postProcessing, "HMD-1", 35);

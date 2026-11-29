@@ -1414,8 +1414,12 @@ en: (Recommended)
 it: (Consigliato)
 en: Classic
 it: Classico
-en: Soften jumps
-it: Attenua i salti
+en: Jumps
+it: Salti
+en: Soften
+it: Attenua
+en: Hide
+it: Nascondi
 en: Light
 it: Leggero
 en: Medium
@@ -1442,8 +1446,8 @@ en: HMD
 it: HMD
 en: This filter decreases the shake of your trackers when you stand still. It adds almost no delay when you move.
 it: Questo filtro riduce il tremolio dei tracker quando stai fermo. Quando ti muovi non aggiunge quasi alcun ritardo.
-en: SteamVR corrects the position of a tracker many times each second. You see a large correction as a jump.
-it: SteamVR corregge la posizione di un tracker molte volte al secondo. Una correzione grande si vede come un salto.
+en: SteamVR corrects the position of a tracker many times each second. A large correction is a jump.
+it: SteamVR corregge la posizione di un tracker molte volte al secondo. Una correzione grande è un salto.
 en: This filter makes tracking very fluid, but it adds more delay. It can cause motion sickness if you use it on the HMD.
 it: Questo filtro rende il tracciamento molto fluido, ma aggiunge più ritardo. Se lo usi sull'HMD può causare nausea.
 en: This filter decreases SteamVR's *local* motion prediction. Other players do not see any difference.
@@ -1476,10 +1480,10 @@ en: Tracking was limited 1 time, %.0f min ago.
 it: Il tracciamento è stato limitato 1 volta, {0} min fa.
 en: Tracking was limited %u times. The last time was %.0f min ago.
 it: Il tracciamento è stato limitato {0} volte. L'ultima volta {1} min fa.
-en: With this filter, the tracker moves to its new position in a tenth of a second. During this time, the tracker is not at its measured position.
-it: Con questo filtro, il tracker raggiunge la nuova posizione in un decimo di secondo. In questo intervallo il tracker non si trova nella posizione misurata.
-en: The filter adds no delay to a movement, but it can make mistakes. Then a fast movement looks soft for a moment.
-it: Il filtro non aggiunge ritardo ai movimenti, ma può sbagliare. In tal caso un movimento rapido appare attenuato per un istante.
+en: "Soften" moves the tracker to its new position in a tenth of a second.
+it: "Attenua" sposta il tracker nella nuova posizione in un decimo di secondo.
+en: "Hide" moves the tracker slowly. The tracker can be some centimeters from its position for a second or two.
+it: "Nascondi" sposta il tracker lentamente. Il tracker può trovarsi ad alcuni centimetri dalla sua posizione per uno o due secondi.
 en: Compare tracking
 it: Confronta il tracciamento
 en: Stop capture

@@ -17,9 +17,10 @@
 // Three filters:
 //  - "One Euro": a low-pass filter whose cutoff rises with the speed the
 //    device's driver reports. Three strengths.
-//  - "Soften jumps": a correction the device's driver makes, and a jump
-//    that the velocities it reports do not account for, is let out over a
-//    tenth of a second or less.
+//  - "Jumps": a correction the device's driver makes, and a jump that the
+//    velocities it reports do not account for, is held and let out: over a
+//    tenth of a second or less ("Soften"), or so that it is not seen
+//    ("Hide": slowly at rest, faster while the device moves).
 //  - "Classic": a part of a device's reported velocities is taken off, as the
 //    add-on OpenVR-SmoothTracking does, so the runtime predicts less.
 // The first two act on the devices the player picked, never the headset or
@@ -49,6 +50,8 @@ struct Settings
 	bool enabled = EnabledByDefault;
 	Strength oneEuro = Strength::Medium;
 	bool softenJumps = true;
+	// With softenJumps: "Hide" in place of "Soften".
+	bool hideJumps = false;
 	// Whether "One Euro" and "Soften jumps" act on a device, by serial. Only
 	// the player's own choices: a device with no entry follows DefaultFiltered.
 	std::map<std::string, bool> filtered;
@@ -59,6 +62,7 @@ struct Settings
 	bool operator==(const Settings &other) const
 	{
 		return enabled == other.enabled && oneEuro == other.oneEuro && softenJumps == other.softenJumps &&
+			hideJumps == other.hideJumps &&
 			filtered == other.filtered && classic == other.classic;
 	}
 	bool operator!=(const Settings &other) const { return !(*this == other); }
@@ -189,7 +193,7 @@ inline bool SetClassicPercent(Settings &settings, const std::string &serial, int
 // 0.4 ms of delay in movement, Medium 34% to 42% for 1.1 to 1.6 ms, Strong
 // 19% to 26% for 3.3 to 4.6 ms. Off keeps Medium's numbers with the filter
 // not running, so every value sent is one the driver accepts.
-inline protocol::PoseFilter FilterFor(Strength strength, bool softenJumps)
+inline protocol::PoseFilter FilterFor(Strength strength, bool softenJumps, bool hideJumps = false)
 {
 	protocol::PoseFilter filter;
 	switch (strength)
@@ -215,7 +219,7 @@ inline protocol::PoseFilter FilterFor(Strength strength, bool softenJumps)
 		break;
 	}
 	filter.smooth = strength != Strength::Off ? 1u : 0u;
-	filter.releaseCorrections = softenJumps ? 1u : 0u;
+	filter.releaseCorrections = !softenJumps ? 0u : hideJumps ? protocol::ReleaseHide : protocol::ReleaseSoften;
 	filter.releaseSeconds = ReleaseSeconds;
 	return filter;
 }
@@ -242,7 +246,7 @@ inline DriverPlan PlanFor(const Settings &settings, const std::vector<Device> &d
 	DriverPlan plan;
 	if (!active || !settings.enabled)
 		return plan;
-	plan.filter = FilterFor(settings.oneEuro, settings.softenJumps);
+	plan.filter = FilterFor(settings.oneEuro, settings.softenJumps, settings.hideJumps);
 	const bool filters = plan.filter.smooth != 0 || plan.filter.releaseCorrections != 0;
 	for (const Device &device : devices)
 	{

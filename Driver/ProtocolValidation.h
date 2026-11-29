@@ -198,7 +198,7 @@ inline bool IsWithin(double value, double low, double high)
 inline bool ValidatePoseFilters(const protocol::SetRuntimeState &input, PoseFilterState &output)
 {
 	const protocol::PoseFilter &filter = input.filter;
-	if (filter.smooth > 1 || filter.releaseCorrections > 1 ||
+	if (filter.smooth > 1 || filter.releaseCorrections > protocol::ReleaseHide ||
 		!IsWithin(filter.minCutoffHz, protocol::limits::MinFilterCutoffHz, protocol::limits::MaxFilterCutoffHz) ||
 		!IsWithin(filter.turnMinCutoffHz, protocol::limits::MinFilterCutoffHz, protocol::limits::MaxFilterCutoffHz) ||
 		!IsWithin(filter.speedGain, 0.0, protocol::limits::MaxFilterGain) ||

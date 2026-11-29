@@ -260,6 +260,9 @@ inline void ParsePostProcessing(SettingsRecord &settings, const picojson::object
 	}
 	if (HasTypedValue<bool>(stored, "soften_jumps"))
 		parsed.softenJumps = stored.at("soften_jumps").get<bool>();
+	// A record from before "Hide" has none: its jumps stay softened.
+	if (HasTypedValue<bool>(stored, "hide_jumps"))
+		parsed.hideJumps = stored.at("hide_jumps").get<bool>();
 	if (HasTypedValue<picojson::object>(stored, "filtered"))
 		for (const auto &entry : stored.at("filtered").get<picojson::object>())
 			if (entry.second.is<bool>())
@@ -286,6 +289,8 @@ inline void WritePostProcessing(const SettingsRecord &settings, picojson::object
 	stored["enabled"].set<bool>(source.enabled);
 	stored["one_euro"].set<double>(strength);
 	stored["soften_jumps"].set<bool>(source.softenJumps);
+	if (source.hideJumps)
+		stored["hide_jumps"].set<bool>(source.hideJumps);
 	if (!source.filtered.empty())
 	{
 		picojson::object filtered;

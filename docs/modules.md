@@ -92,25 +92,30 @@ what it was measured against; `Overlay/PostProcessing.h` is the player's
 choice of them. "One Euro" smooths a device's position and rotation, and the
 velocity that goes out with them: the runtime and the game carry the pose
 forward by it, so its noise is on the screen as much as the pose's. The turn
-rate goes out as it came. "Soften jumps" does three things to a device the
-player picked, all to its position as its own driver made it. The pose ring,
+rate goes out as it came. "Jumps" does three things to a device the player
+picked, all to its position as its own driver made it, in one of two ways:
+"Soften" keeps the pose near the device, and "Hide" lets a jump out so that
+it is not seen (`protocol::ReleaseSoften`, `ReleaseHide`). The pose ring,
 the recordings and the calibration get the pose as it came.
 
 - A correction the driver makes with no new pose time is held, 2 cm of it at
   the most.
-- A step that is a tracker's or controller's own is held whole: one of up to
+- A step that is a tracker's or controller's own is held, 8 cm of it with
+  "Soften" and all of it with "Hide": one of up to
   15 cm that its velocities do not account for, made while its driver's space
   stayed where it was and at least two devices of its own tracking system
   within 1.25 m were steady (`ServerTrackedDeviceProvider::SteppedAlone`). It
   counts on a repeated pose time over 2 cm and on a new one over 8 mm,
   whatever the tracking result at its two ends: SteamVR's lighthouse driver
   reports a device that lost its base stations for a moment as "calibrating
-  in progress", and corrections as large come in normal tracking. Several
-  such steps one after another are held to 15 cm in all. A peer is steady
+  in progress", and corrections as large come in normal tracking. With
+  "Hide", several such steps one after another are held to 15 cm in all;
+  "Soften" gives the larger hold once, and again a fifth of a second later at
+  the earliest. A peer is steady
   when its reported velocities account for its own way to within 1.5 cm, so
   the devices of a player who moves are steady, and one that steps itself or
   loses tracking is not. A peer that does so in the next 25 ms takes the
-  larger hold back, over about 30 ms. Peers that could not be asked do
+  larger hold back, over about 10 ms ("Soften") or 30 ms ("Hide"). Peers that could not be asked do
   neither.
 - A step on a new pose time that the velocities reported at its two ends do
   not account for is held, up to 4 cm. This acts
@@ -125,9 +130,11 @@ the recordings and the calibration get the pose as it came.
   undoes the jump: in both cases the pose would otherwise stay on the far
   side of the device by what is still held.
 
-What is held goes out with time whatever the stream does next, and so that it
-is not seen (`posefilter::ReleaseFloorSpeed`). A few millimeters go out within
-a tenth of a second. More goes out at a speed that comes in over a tenth of a
+What is held goes out with time whatever the stream does next. With "Soften"
+a correction goes out over a tenth of a second, a jump on a new pose time
+over 25 ms, and the part of an own step over 2 cm over 45 ms. With "Hide" it
+goes out so that it is not seen (`posefilter::ReleaseFloorSpeed`). A few
+millimeters go out within a tenth of a second. More goes out at a speed that comes in over a tenth of a
 second and grows with how much is held and with the device's own reported
 speed: a device at rest gives 8 cm back in a little over a second, a hand
 that moves at a meter a second in about a fifth of one. Replayed on a recorded
