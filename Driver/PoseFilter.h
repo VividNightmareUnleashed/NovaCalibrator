@@ -296,6 +296,20 @@ inline void TurnBetween(const double a[4], const double b[4], double out[4])
 	Multiply(conjugate, b, out);
 }
 
+// v turned by the unit quaternion q. `out` may be `v`.
+inline void Rotate(const double q[4], const double v[3], double out[3])
+{
+	const double tx = 2.0 * (q[2] * v[2] - q[3] * v[1]);
+	const double ty = 2.0 * (q[3] * v[0] - q[1] * v[2]);
+	const double tz = 2.0 * (q[1] * v[1] - q[2] * v[0]);
+	const double x = v[0] + q[0] * tx + (q[2] * tz - q[3] * ty);
+	const double y = v[1] + q[0] * ty + (q[3] * tx - q[1] * tz);
+	const double z = v[2] + q[0] * tz + (q[1] * ty - q[2] * tx);
+	out[0] = x;
+	out[1] = y;
+	out[2] = z;
+}
+
 // The rotation vector of a unit quaternion, the short way round.
 inline void Log(const double q[4], double out[3])
 {
@@ -504,6 +518,43 @@ inline void WithdrawRecovery(State &state)
 {
 	if (state.recoveryAllowance > 0.0)
 		state.recoveryWithdrawn = true;
+}
+
+// The space the device's poses are in changed under the filter, as when a
+// lighthouse device takes another base station for its own: a place p of the
+// old space is rotation * p + translation in the new one, and `rotation` is
+// of unit length. What the state holds of the old space goes over to the new
+// one, so the smoothed pose and what is held carry on from where they were in
+// the room. Left in the old space's numbers they went out in the new space:
+// on a recorded session a tracker was shown 0.56 to 1.5 m from its place for
+// 1 to 12 ms, four times, each on a pose time sent again, where the smoothing
+// covers no time and the pose stays the one before. The held turn is in the
+// device's own frame, which no space changes.
+inline void ChangeSpace(State &state, const double rotation[4], const double translation[3])
+{
+	using namespace detail;
+	if (!state.primed)
+		return;
+	double *const places[] = { state.rawPosition, state.smoothPosition, state.newPosition };
+	for (double *place : places)
+	{
+		Rotate(rotation, place, place);
+		for (int i = 0; i < 3; ++i)
+			place[i] += translation[i];
+	}
+	double *const directions[] = { state.rawVelocity, state.smoothVelocity, state.workedOutVelocity, state.heldPosition,
+		state.heldMotion };
+	for (double *direction : directions)
+		Rotate(rotation, direction, direction);
+	double *const turns[] = { state.rawRotation, state.smoothRotation, state.newRotation };
+	for (double *turn : turns)
+	{
+		double moved[4];
+		Multiply(rotation, turn, moved);
+		if (Normalize(moved))
+			for (int i = 0; i < 4; ++i)
+				turn[i] = moved[i];
+	}
 }
 
 // Scales what the runtime predicts with. The add-on "OpenVR-SmoothTracking"

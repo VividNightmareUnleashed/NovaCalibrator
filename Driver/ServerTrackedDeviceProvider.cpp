@@ -830,6 +830,10 @@ void ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 		(bodyDevices.load(std::memory_order_acquire) & (uint64_t{ 1 } << openVRID)) != 0;
 	const bool alone = body && filter.releaseCorrections &&
 		SteppedAlone(openVRID, raw, tf.control.enabled, nowSeconds);
+	// A device that is in another driver space than at its last pose takes its
+	// filter with it, before the filter reads this pose.
+	if (runtimePoses[openVRID].seen)
+		questcal::driverfilter::FollowSpace(poseFilterStates[openVRID], runtimePoses[openVRID].raw, raw, nowSeconds);
 	questcal::driverfilter::Apply(filter, poseFilterStates[openVRID], nowSeconds, pose, alone);
 	if (body)
 		NotePeerMotion(openVRID, raw, tf.control.enabled, nowSeconds);

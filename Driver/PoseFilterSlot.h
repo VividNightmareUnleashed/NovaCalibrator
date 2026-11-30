@@ -108,6 +108,73 @@ inline bool TakeOwnMotion(vr::DriverPose_t &pose, const vr::DriverPose_t &own) n
 	return true;
 }
 
+// Called before Apply with the device's pose before this one, `last`, for a
+// pose whose driver space is not that pose's. Either the space moved under
+// the device (SteamVR placed a base station again: the device is where it was
+// in its space, and the filter's state is right as it is), or the device is
+// in another space (it took another base station for its own: it is where it
+// was in the room, and its place in its space is a new one). The state
+// follows the device in whichever of the two it moved less in, by what its
+// reported velocities do not account for. `captureSeconds` is the one Apply
+// gets for `pose`. True when the state went over to the new space; with a
+// space no rotation can be read from, the filter starts again.
+inline bool FollowSpace(posefilter::State &state, const vr::DriverPose_t &last, const vr::DriverPose_t &pose,
+	double captureSeconds)
+{
+	using namespace posefilter::detail;
+	if (!state.primed || !last.poseIsValid || !pose.poseIsValid)
+		return false;
+	double from[4] = { last.qWorldFromDriverRotation.w, last.qWorldFromDriverRotation.x, last.qWorldFromDriverRotation.y,
+		last.qWorldFromDriverRotation.z };
+	double to[4] = { pose.qWorldFromDriverRotation.w, pose.qWorldFromDriverRotation.x, pose.qWorldFromDriverRotation.y,
+		pose.qWorldFromDriverRotation.z };
+	const double *const fromPlace = last.vecWorldFromDriverTranslation, *const toPlace = pose.vecWorldFromDriverTranslation;
+	bool same = true;
+	for (int i = 0; i < 4; ++i)
+		same = same && from[i] == to[i];
+	for (int i = 0; i < 3; ++i)
+		same = same && fromPlace[i] == toPlace[i];
+	if (same)
+		return false;
+	if (!Finite(from, 4) || !Finite(to, 4) || !Finite(fromPlace, 3) || !Finite(toPlace, 3) || !Normalize(from) ||
+		!Normalize(to))
+	{
+		posefilter::Restart(state);
+		return false;
+	}
+
+	// The time the device moved for between the two poses: none on a pose time
+	// sent again.
+	double seconds = (state.captureIsPoseTime ? captureSeconds : captureSeconds + pose.poseTimeOffset) - state.poseTime;
+	seconds = !(seconds > 0.0) ? 0.0 : seconds > posefilter::RestartSeconds ? posefilter::RestartSeconds : seconds;
+	double was[3], is[3], wasSpeed[3], isSpeed[3], own[3], room[3];
+	Rotate(from, last.vecPosition, was);
+	Rotate(to, pose.vecPosition, is);
+	Rotate(from, last.vecVelocity, wasSpeed);
+	Rotate(to, pose.vecVelocity, isSpeed);
+	for (int i = 0; i < 3; ++i)
+	{
+		own[i] = pose.vecPosition[i] - last.vecPosition[i] - 0.5 * (last.vecVelocity[i] + pose.vecVelocity[i]) * seconds;
+		room[i] = is[i] + toPlace[i] - was[i] - fromPlace[i] - 0.5 * (wasSpeed[i] + isSpeed[i]) * seconds;
+	}
+	if (!(Length3(room) < Length3(own)))
+		return false;
+
+	// The new space from the old one.
+	const double back[4] = { to[0], -to[1], -to[2], -to[3] };
+	const double apart[3] = { fromPlace[0] - toPlace[0], fromPlace[1] - toPlace[1], fromPlace[2] - toPlace[2] };
+	double rotation[4], translation[3];
+	Multiply(back, from, rotation);
+	Rotate(back, apart, translation);
+	if (!Normalize(rotation))
+	{
+		posefilter::Restart(state);
+		return false;
+	}
+	posefilter::ChangeSpace(state, rotation, translation);
+	return true;
+}
+
 // Filters one driver pose in place with `settings`, one Load() of the device's
 // slot. `state` belongs to the device and is the caller's to guard;
 // `captureSeconds` is the driver's clock at the pose's arrival. poseTimeOffset

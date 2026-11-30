@@ -98,6 +98,18 @@ picked, all to its position as its own driver made it, in one of two ways:
 it is not seen (`protocol::ReleaseSoften`, `ReleaseHide`). The pose ring,
 the recordings and the calibration get the pose as it came.
 
+The filters work in the space the device's driver reports its poses in. A
+lighthouse device can take another base station for its own from one pose to
+the next: its space is then another one, meters away, and the device is where
+it was in the room. The filter's state goes over to the new space with it
+(`driverfilter::FollowSpace`, `posefilter::ChangeSpace`), so the smoothed pose
+and what is held carry on from where they were. When SteamVR places a base
+station again, the space moves under a device that stays where it was in it,
+and the state stays as it is. Which of the two a change is, the device's own
+two poses say: it is the one the device moved less in, by what its velocities
+do not account for. Without this, on a recorded session a tracker was shown
+0.56 to 1.5 m from its place for 1 to 12 ms, four times in 107 minutes.
+
 - A correction the driver makes with no new pose time is held, 2 cm of it at
   the most.
 - A step that is a tracker's or controller's own is held, 8 cm of it with

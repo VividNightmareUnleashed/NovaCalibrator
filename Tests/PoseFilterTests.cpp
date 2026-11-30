@@ -3,6 +3,7 @@
 #include "../Driver/ProtocolValidation.h"
 #include "../Driver/ServerTrackedDeviceProvider.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -952,6 +953,364 @@ void RestartScenarios(Check check)
 		finite && arrives, finite ? (arrives ? "" : "a pose did not arrive") : "a value was not finite");
 }
 
+// A lighthouse device's poses are in the space of the base station it tracks
+// from, and it can take another one for its own from one pose to the next: the
+// space is then another, by meters, and the device is where it was in the room.
+// Recorded 2026-11-29 23:13:22.805, on a pose time sent again: a tracker's
+// space went 2.2 m and 54 deg, its place in it 1.515 m, and with the filter's
+// state left in the old space's numbers the pose went out 1.516 m from the
+// device for 1.2 ms (736 mm for 12.1 ms on another tracker 9 s later).
+void SpaceScenarios(Check check)
+{
+	char text[700];
+	// The new space from the old one: half a radian about an axis off the
+	// vertical, and a base station's distance away.
+	const double turn[4] = { std::cos(0.25), 0.6 * std::sin(0.25), 0.8 * std::sin(0.25), 0.0 };
+	const double shift[3] = { 1.3, -0.4, 2.1 };
+	const auto over = [&](Pose pose)
+	{
+		detail::Rotate(turn, pose.position, pose.position);
+		for (int i = 0; i < 3; ++i)
+			pose.position[i] += shift[i];
+		detail::Rotate(turn, pose.velocity, pose.velocity);
+		detail::Rotate(turn, pose.angularVelocity, pose.angularVelocity);
+		detail::Rotate(turn, pose.angularAcceleration, pose.angularAcceleration);
+		double turned[4];
+		detail::Multiply(turn, pose.rotation, turned);
+		for (int i = 0; i < 4; ++i)
+			pose.rotation[i] = turned[i];
+		return pose;
+	};
+	// A hand that moves and turns, with the velocities that go with it. At
+	// 1.6 s it jumps 30 mm on a new pose time, and its driver then corrects it
+	// by 15 mm and 0.02 rad on that pose time sent again.
+	const auto hand = [](int i)
+	{
+		const double t = Tick * i;
+		Pose pose;
+		pose.position[0] = 0.3 * std::sin(2.0 * t);
+		pose.position[1] = 0.2 * std::cos(3.0 * t);
+		pose.position[2] = 0.1 * t;
+		pose.velocity[0] = 0.6 * std::cos(2.0 * t);
+		pose.velocity[1] = -0.6 * std::sin(3.0 * t);
+		pose.velocity[2] = 0.1;
+		AboutZ(0.5 * std::sin(t), pose.rotation);
+		pose.angularVelocity[2] = 0.5 * std::cos(t);
+		if (i >= 400)
+			pose.position[1] += 0.030;
+		return pose;
+	};
+	// `again`: the device's first pose in the new space comes on a pose time
+	// sent again, as the recorded ones did, or on a new one.
+	struct Carried
+	{
+		double held = 0.0, behind = 0.0;      // at the change: what is held, and how far the pose trails
+		double position = 0.0, turn = 0.0, velocity = 0.0;   // the most the two streams differ by, from the change on
+	};
+	const auto carry = [&](bool again)
+	{
+		Stream stays, goes;
+		stays.settings = goes.settings = Smooth(0.5, 80.0);
+		stays.settings.releaseCorrections = goes.settings.releaseCorrections = true;
+		stays.settings.hideJumps = goes.settings.hideJumps = true;
+		stays.state.velocityTrust = goes.state.velocityTrust = 1.0;
+		Carried result;
+		for (int i = 0; i < 700; ++i)
+		{
+			const bool there = i > 402 || (i == 402 && !again);
+			if (i == 402 && !again)
+				ChangeSpace(goes.state, turn, shift);
+			const Pose pose = hand(i);
+			Pose kept = stays.New(pose), went = goes.New(there ? over(pose) : pose);
+			if (i % 2 == 0 || i == 401)
+			{
+				Pose corrected = pose;
+				corrected.position[0] += i == 401 ? 0.015 : 0.0003;
+				if (i == 401)
+				{
+					double more[4], turned[4];
+					AboutZ(0.02, more);
+					detail::Multiply(corrected.rotation, more, turned);
+					for (int k = 0; k < 4; ++k)
+						corrected.rotation[k] = turned[k];
+				}
+				const bool thereNow = there || (i == 402 && again);
+				if (i == 402 && again)
+				{
+					const double held[3] = { stays.state.heldPosition[0] + stays.state.heldMotion[0],
+						stays.state.heldPosition[1] + stays.state.heldMotion[1],
+						stays.state.heldPosition[2] + stays.state.heldMotion[2] };
+					result.held = detail::Length3(held);
+					result.behind = Distance(kept.position, pose.position);
+					ChangeSpace(goes.state, turn, shift);
+				}
+				kept = stays.Again(corrected);
+				went = goes.Again(thereNow ? over(corrected) : corrected);
+			}
+			if (i == 402 && !again)
+			{
+				const double held[3] = { stays.state.heldPosition[0] + stays.state.heldMotion[0],
+					stays.state.heldPosition[1] + stays.state.heldMotion[1],
+					stays.state.heldPosition[2] + stays.state.heldMotion[2] };
+				result.held = detail::Length3(held);
+				result.behind = Distance(kept.position, pose.position);
+			}
+			if (i < 402)
+				continue;
+			const Pose expected = over(kept);
+			result.position = (std::max)(result.position, Distance(went.position, expected.position));
+			result.turn = (std::max)(result.turn, Angle(went.rotation, expected.rotation));
+			result.velocity = (std::max)(result.velocity, Distance(went.velocity, expected.velocity));
+		}
+		return result;
+	};
+	const Carried onAgain = carry(true), onNew = carry(false);
+	snprintf(text, sizeof text, "with %.1f mm held and the pose %.1f mm behind at the change: on a pose time sent again "
+		"the two differ by at most %.2e m, %.2e rad and %.2e m/s; on a new pose time by %.2e m, %.2e rad and %.2e m/s",
+		1000.0 * onAgain.held, 1000.0 * onAgain.behind, onAgain.position, onAgain.turn, onAgain.velocity, onNew.position,
+		onNew.turn, onNew.velocity);
+	// Angle reads no turn finer than a few times 1e-8 rad.
+	check("pose filter: a filter taken over to another space gives what it gives a stream that stayed in its space",
+		onAgain.held > 0.015 && onAgain.behind > 0.015 && onAgain.position < 1.0e-9 && onAgain.turn < 1.0e-6 &&
+			onAgain.velocity < 1.0e-9 && onNew.held > 0.015 && onNew.position < 1.0e-9 && onNew.turn < 1.0e-6 &&
+			onNew.velocity < 1.0e-9, text);
+
+	// Which of the two a change of space is, read off the device's own two
+	// poses (driverfilter::FollowSpace). The two spaces are the recorded
+	// tracker's: S-5's and S-9's, as the pose dumps of that session have them.
+	const auto unit = [](vr::HmdQuaternion_t q)
+	{
+		const double length = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+		return vr::HmdQuaternion_t{ q.w / length, q.x / length, q.y / length, q.z / length };
+	};
+	const vr::HmdQuaternion_t oldTurn = unit({ 0.8809, -0.1438, -0.4425, -0.0865 });
+	const vr::HmdQuaternion_t newTurn = unit({ 0.9634, -0.2676, -0.0096, 0.0117 });
+	const double oldPlace[3] = { -1.994, 1.535, -0.186 }, newPlace[3] = { 0.187, 1.673, 0.209 };
+	const auto inSpace = [](const vr::HmdQuaternion_t &q, const double place[3], const double local[3], double out[3])
+	{
+		const double turnOf[4] = { q.w, q.x, q.y, q.z };
+		detail::Rotate(turnOf, local, out);
+		for (int i = 0; i < 3; ++i)
+			out[i] += place[i];
+	};
+	const auto fromRoom = [](const vr::HmdQuaternion_t &q, const double place[3], const double room[3], double out[3])
+	{
+		const double back[4] = { q.w, -q.x, -q.y, -q.z };
+		const double apart[3] = { room[0] - place[0], room[1] - place[1], room[2] - place[2] };
+		detail::Rotate(back, apart, out);
+	};
+	const auto roomOf = [&](const vr::DriverPose_t &pose, double out[3])
+	{
+		inSpace(pose.qWorldFromDriverRotation, pose.vecWorldFromDriverTranslation, pose.vecPosition, out);
+	};
+	// A pose in the old space at the recorded place, and the same device
+	// `step` further along x in the room, in the new space.
+	const auto inOld = [&](double x = 1.100)
+	{
+		vr::DriverPose_t pose{};
+		pose.poseIsValid = pose.deviceIsConnected = true;
+		pose.result = vr::TrackingResult_Running_OK;
+		pose.qRotation.w = pose.qDriverFromHeadRotation.w = 1.0;
+		pose.qWorldFromDriverRotation = oldTurn;
+		for (int i = 0; i < 3; ++i)
+			pose.vecWorldFromDriverTranslation[i] = oldPlace[i];
+		pose.vecPosition[0] = x;
+		pose.vecPosition[1] = -0.221;
+		pose.vecPosition[2] = -2.521;
+		return pose;
+	};
+	const auto inNew = [&](const vr::DriverPose_t &old, double step)
+	{
+		vr::DriverPose_t pose = old;
+		double room[3];
+		roomOf(old, room);
+		room[0] += step;
+		pose.qWorldFromDriverRotation = newTurn;
+		for (int i = 0; i < 3; ++i)
+			pose.vecWorldFromDriverTranslation[i] = newPlace[i];
+		fromRoom(newTurn, newPlace, room, pose.vecPosition);
+		// The same way in the room: the device's own turn in the new space.
+		const double oldQ[4] = { oldTurn.w, oldTurn.x, oldTurn.y, oldTurn.z };
+		const double back[4] = { newTurn.w, -newTurn.x, -newTurn.y, -newTurn.z };
+		const double own[4] = { old.qRotation.w, old.qRotation.x, old.qRotation.y, old.qRotation.z };
+		double inRoom[4], turned[4];
+		detail::Multiply(oldQ, own, inRoom);
+		detail::Multiply(back, inRoom, turned);
+		pose.qRotation = { turned[0], turned[1], turned[2], turned[3] };
+		double speed[3];
+		detail::Rotate(oldQ, old.vecVelocity, speed);
+		detail::Rotate(back, speed, pose.vecVelocity);
+		return pose;
+	};
+	const Settings strong = [&]
+	{
+		Settings settings = Smooth(0.5, 80.0);
+		settings.releaseCorrections = settings.hideJumps = true;
+		return settings;
+	}();
+	const auto primed = [&](State &state, const vr::DriverPose_t &first)
+	{
+		vr::DriverPose_t pose = first;
+		questcal::driverfilter::Apply(strong, state, 5.0, pose);
+	};
+	// Another base station's space, the device 94 mm from where it was in the
+	// room (the recorded one): the state goes with it.
+	State moved;
+	const vr::DriverPose_t before = inOld();
+	primed(moved, before);
+	const vr::DriverPose_t after = inNew(before, 0.094);
+	const bool went = questcal::driverfilter::FollowSpace(moved, before, after, 5.0);
+	double wasAt[3], smoothAt[3];
+	roomOf(before, wasAt);
+	inSpace(newTurn, newPlace, moved.smoothPosition, smoothAt);
+	const double ownStep = Distance(after.vecPosition, before.vecPosition);
+	// The base station placed again, 100 mm and 2 deg, the device where it was in its space: the state stays.
+	State placed;
+	primed(placed, before);
+	const State asItWas = placed;
+	const auto sameState = [](const State &a, const State &b)
+	{
+		return memcmp(a.rawPosition, b.rawPosition, sizeof a.rawPosition) == 0 &&
+			memcmp(a.smoothPosition, b.smoothPosition, sizeof a.smoothPosition) == 0 &&
+			memcmp(a.newPosition, b.newPosition, sizeof a.newPosition) == 0 &&
+			memcmp(a.rawVelocity, b.rawVelocity, sizeof a.rawVelocity) == 0 &&
+			memcmp(a.smoothVelocity, b.smoothVelocity, sizeof a.smoothVelocity) == 0 &&
+			memcmp(a.heldPosition, b.heldPosition, sizeof a.heldPosition) == 0 &&
+			memcmp(a.heldMotion, b.heldMotion, sizeof a.heldMotion) == 0 &&
+			memcmp(a.rawRotation, b.rawRotation, sizeof a.rawRotation) == 0 &&
+			memcmp(a.smoothRotation, b.smoothRotation, sizeof a.smoothRotation) == 0 &&
+			memcmp(a.newRotation, b.newRotation, sizeof a.newRotation) == 0 && a.primed == b.primed;
+	};
+	vr::DriverPose_t again = before;
+	again.qWorldFromDriverRotation = unit({ oldTurn.w, oldTurn.x + 0.017, oldTurn.y, oldTurn.z });
+	again.vecWorldFromDriverTranslation[0] += 0.1;
+	const bool stayed = !questcal::driverfilter::FollowSpace(placed, before, again, 5.0) &&
+		sameState(placed, asItWas);
+	// The same while the device moves at 2 m/s against the station's new place, 4 ms on.
+	State moving;
+	vr::DriverPose_t fast = before;
+	fast.vecVelocity[0] = -2.0;
+	primed(moving, fast);
+	vr::DriverPose_t fastAgain = again;
+	fastAgain.vecVelocity[0] = -2.0;
+	fastAgain.vecPosition[0] -= 2.0 * Tick;
+	const bool stayedMoving = !questcal::driverfilter::FollowSpace(moving, fast, fastAgain, 5.0 + Tick);
+	// And the other base station's space at that speed: the state goes.
+	State movingOver;
+	primed(movingOver, fast);
+	vr::DriverPose_t fastOver = inNew(fast, 0.094);
+	const bool wentMoving = questcal::driverfilter::FollowSpace(movingOver, fast, fastOver, 5.0 + Tick);
+	// The same space, and a space with no rotation to read.
+	State same, broken;
+	primed(same, before);
+	primed(broken, before);
+	const bool sameStays = !questcal::driverfilter::FollowSpace(same, before, before, 5.0);
+	vr::DriverPose_t bad = after;
+	bad.qWorldFromDriverRotation = { 0.0, 0.0, 0.0, 0.0 };
+	const bool startsAgain = !questcal::driverfilter::FollowSpace(broken, before, bad, 5.0) && !broken.primed;
+	snprintf(text, sizeof text, "another station's space (%.0f mm in its space, 94 mm in the room): went %d, the "
+		"smoothed place %.2e m from where it was in the room; the station placed again: stayed %d, at 2 m/s %d; another "
+		"station's space at 2 m/s: went %d; the same space stays %d; no rotation starts again %d", 1000.0 * ownStep, went,
+		Distance(smoothAt, wasAt), stayed, stayedMoving, wentMoving, sameStays, startsAgain);
+	check("pose filter: the filter follows a device into another space, and stays when the space moves under the device",
+		went && ownStep > 1.0 && Distance(smoothAt, wasAt) < 1.0e-9 && stayed && stayedMoving && wentMoving && sameStays &&
+			startsAgain, text);
+
+	// Through the driver, with "One Euro" strong and "Hide" as that session
+	// had them. Fifty poses at rest, each sent again 0.2 ms later; then the
+	// device's pose in the other station's space, 94 mm on in the room, first
+	// on a pose time sent again.
+	const auto driven = [&](bool otherStation, bool withMove, double &atChange, double &furthest, double &atEnd,
+		double &turnAtChange, std::vector<double> *local)
+	{
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState plan;
+		plan.filterMask = uint64_t{ 1 } << 3;
+		plan.filter.smooth = 1;
+		plan.filter.minCutoffHz = plan.filter.turnMinCutoffHz = 0.5;
+		plan.filter.speedGain = 80.0;
+		plan.filter.turnGain = 50.0;
+		plan.filter.releaseCorrections = protocol::ReleaseHide;
+		bool sent = driver->TrySetRuntimeState(plan);
+		const vr::DriverPose_t rest = inOld();
+		const vr::DriverPose_t there = otherStation ? inNew(rest, 0.094) : again;
+		double start[3], end[3], lastOut[3] = {};
+		vr::HmdQuaternion_t lastTurn{ 1.0, 0.0, 0.0, 0.0 };
+		roomOf(rest, start);
+		roomOf(there, end);
+		atChange = furthest = atEnd = turnAtChange = 0.0;
+		for (int i = 0; i < 600 && sent; ++i)
+		{
+			for (int repeat = 0; repeat < 2; ++repeat)
+			{
+				const bool changed = (otherStation || withMove) && (i > 50 || (i == 50 && repeat == 1));
+				vr::DriverPose_t pose = changed ? there : rest;
+				// A slow drift along z for 0.8 s, so that the smoothing has something to trail.
+				pose.vecPosition[2] += 0.00005 * (i < 200 ? i : 200);
+				driver->SetPoseTimeForTest(20.0 + Tick * i + 0.0002 * repeat);
+				pose.poseTimeOffset = -0.0002 * repeat;
+				driver->HandleDevicePoseUpdated(3, pose);
+				double out[3];
+				roomOf(pose, out);
+				const double worldTurn = [&]
+				{
+					const double a[4] = { pose.qWorldFromDriverRotation.w, pose.qWorldFromDriverRotation.x,
+						pose.qWorldFromDriverRotation.y, pose.qWorldFromDriverRotation.z };
+					const double b[4] = { pose.qRotation.w, pose.qRotation.x, pose.qRotation.y, pose.qRotation.z };
+					const double c[4] = { lastTurn.w, lastTurn.x, lastTurn.y, lastTurn.z };
+					double now[4];
+					detail::Multiply(a, b, now);
+					const double angle = Angle(now, c);
+					lastTurn = { now[0], now[1], now[2], now[3] };
+					return angle;
+				}();
+				if (i == 50 && repeat == 1)
+				{
+					atChange = Distance(out, lastOut);
+					turnAtChange = worldTurn;
+				}
+				if (i > 50 || (i == 50 && repeat == 1))
+					furthest = (std::max)(furthest, (std::max)(Distance(out, start), Distance(out, end)));
+				if (local)
+					for (int axis = 0; axis < 3; ++axis)
+						local->push_back(pose.vecPosition[axis]);
+				for (int axis = 0; axis < 3; ++axis)
+					lastOut[axis] = out[axis];
+				if (i == 599 && repeat == 1)
+				{
+					double raw[3];
+					vr::DriverPose_t last = changed ? there : rest;
+					last.vecPosition[2] += 0.00005 * 200;
+					roomOf(last, raw);
+					atEnd = Distance(out, raw);
+				}
+			}
+		}
+		return sent;
+	};
+	double atChange = 0.0, furthest = 0.0, atEnd = 0.0, turnAtChange = 0.0;
+	const bool drove = driven(true, false, atChange, furthest, atEnd, turnAtChange, nullptr);
+	// 94 mm apart and 10 mm of drift along z: no pose is further from the two places than that.
+	snprintf(text, sizeof text, "at the change the pose goes out %.4f mm and %.2e rad from the one before; no pose is "
+		"more than %.1f mm from the device's two places; %.4f mm from the device 2.2 s later", 1000.0 * atChange,
+		turnAtChange, 1000.0 * furthest, 1000.0 * atEnd);
+	check("pose filter: a tracker that takes another base station on a pose time sent again stays where it is in the room",
+		drove && atChange < 1.0e-6 && turnAtChange < 1.0e-6 && furthest < 0.13 && atEnd < 1.0e-4, text);
+
+	// The base station placed again under the same stream: the filter gives
+	// the poses it gives with no move, number for number.
+	std::vector<double> withMove, without;
+	double unused[4] = {};
+	const bool both = driven(false, true, unused[0], unused[1], unused[2], unused[3], &withMove) &&
+		driven(false, false, unused[0], unused[1], unused[2], unused[3], &without);
+	size_t differ = 0;
+	for (size_t i = 0; i < withMove.size() && i < without.size(); ++i)
+		differ += withMove[i] != without[i];
+	snprintf(text, sizeof text, "%zu of %zu numbers differ", differ, withMove.size());
+	check("pose filter: a base station placed again leaves the filtered pose in its space as it was",
+		both && withMove.size() == 3600 && without.size() == 3600 && differ == 0, text);
+}
+
 // The filters inside the driver: the settings arrive in a runtime state, and
 // each device's poses pass through its filter on the way to the runtime.
 void DriverScenarios(Check check)
@@ -1278,5 +1637,6 @@ void RunPoseFilterScenarios(Check check)
 	ReleaseScenarios(check);
 	JumpScenarios(check);
 	RestartScenarios(check);
+	SpaceScenarios(check);
 	DriverScenarios(check);
 }
