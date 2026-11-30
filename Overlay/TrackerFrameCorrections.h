@@ -31,6 +31,7 @@ public:
 		restoredKeys = keys;
 		usableAfter.fill(-1e300);
 		placed.fill(false);
+		ownMoved.fill(false);
 		table.clear();
 		fresh = false;
 		// A measurement's derivation names entries the table no longer has:
@@ -104,7 +105,10 @@ public:
 			frames[id] = frames[old];
 			usableAfter[id] = usableAfter[old];
 			placed[id] = placed[old];
+			ownMoved[id] = ownMoved[old];
+			unmoved[id] = unmoved[old];
 			placed[old] = false;
+			ownMoved[old] = false;
 			frames[old] = {};
 			usableAfter[old] = -1e300;
 			serials[old].clear();
@@ -119,6 +123,7 @@ public:
 			frames[id] = {};
 			usableAfter[id] = -1e300;
 			placed[id] = false;
+			ownMoved[id] = false;
 		}
 		return replaced || relocated;
 	}
@@ -377,6 +382,8 @@ public:
 			}
 			heldId = held;
 			heldEntry = Entry{};
+			if (held < frames.size())
+				ownMoved[held] = false;
 			Eigen::Quaterniond rotation;
 			Eigen::Vector3d translation;
 			if (usable(held) && watch.LastFrame(held, rotation, translation))
@@ -441,10 +448,37 @@ public:
 			// was measured), the device's own correction carried across the move
 			// is offered, rooted in the frame it left: nothing else derives the
 			// frame it led to (replayed: 13.2 mm).
-			protocol::FrameCorrection carried = frames[m.id];
+			protocol::FrameCorrection carried = Derived(m.id);
 			if (followed && !Compose(carried, m.rotation, m.translation))
+			{
 				result.refused.push_back(m.id);
-			else if (!Find(m.fromRot, m.fromTrans))
+				continue;
+			}
+			// A move the device showed itself, its own pose unbroken, is its
+			// frame moving under it, whatever else of its frame is still being
+			// read. Assign leaves such a device the correction it has until its
+			// change is settled, and with that one it stood off by the move
+			// (2026-11-29 23:13:29: a tracker 2 s into another station's frame,
+			// that station placed again 105 mm, the tracker 10.3 cm off until it
+			// left the frame). The correction applied to it goes across the
+			// move, so it stays where it was, and it takes its frame's once it
+			// is settled there. The table goes on deriving from the correction
+			// it had before (Derived): that one is the correction of the frame
+			// its change left, which a lead for that change still needs (the
+			// harness has the case: derived from the moved one, a lead that
+			// came after such a move left the device 24.6 mm off).
+			if (followed && !m.returned && !m.ownJump && !watch.Settled(m.id))
+			{
+				protocol::FrameCorrection shown = frames[m.id];
+				if (Compose(shown, m.rotation, m.translation))
+				{
+					if (!ownMoved[m.id])
+						unmoved[m.id] = frames[m.id];
+					ownMoved[m.id] = true;
+					frames[m.id] = shown;
+				}
+			}
+			if (!Find(m.fromRot, m.fromTrans))
 			{
 				Entry next;
 				next.rot = m.toRot;
@@ -487,7 +521,7 @@ public:
 			const Entry *from = s.cause == Cause::Appeared ? nullptr : Find(s.fromRot, s.fromTrans);
 			Entry next = from ? *from : Entry{};
 			if (!from)
-				next.correction = frames[s.id];
+				next.correction = Derived(s.id);
 			next.rot = s.toRot;
 			next.trans = s.toTrans;
 			next.disagreed = false;
@@ -836,7 +870,7 @@ private:
 				Entry own;
 				own.rot = rotation;
 				own.trans = translation;
-				own.correction = frames[id];
+				own.correction = Derived(id);
 				own.root = { Root::Kind::Carried, rotation, translation };
 				Offer(own, watch);
 				e = Find(rotation, translation);
@@ -846,8 +880,14 @@ private:
 			e->rot = rotation;
 			e->trans = translation;
 			frames[id] = e->correction;
+			ownMoved[id] = false;
 		}
 	}
+
+	// The correction the table derives from for a device: the one applied to
+	// it, or, for a device that followed a move of its own while a change of
+	// its frame was still being read (Update), the one it had before.
+	const protocol::FrameCorrection &Derived(uint32_t id) const { return ownMoved[id] ? unmoved[id] : frames[id]; }
 
 	// Far more than the record's frames and the devices', so propagation never
 	// drops an entry it is still deriving.
@@ -869,6 +909,11 @@ private:
 	bool stale = false;
 	uint64_t propagatedThrough = 0;
 	Frames frames{};
+	// See Derived: set by a move a device followed on its own while its frame
+	// change was read, until it takes its frame's entry, is measured, or its
+	// slot is bound or restored anew.
+	std::array<bool, vr::k_unMaxTrackedDeviceCount> ownMoved{};
+	Frames unmoved{};
 	// A switch, a move or the assignment has put the device's correction in
 	// the table since its slot was bound or restored.
 	std::array<bool, vr::k_unMaxTrackedDeviceCount> placed{};

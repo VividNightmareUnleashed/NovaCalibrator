@@ -3846,6 +3846,132 @@ void AnchoredMoveDuringChange(Check check)
 		frames.Unsettled() == 0 && off10 < 1e-6, detail.c_str());
 }
 
+// Device 9 starts a new solution from a station seen only through its trackers
+// (G0), its pose jumping, a change still being read for five seconds. Two
+// seconds in, SteamVR places that station again, G0 to G1, and device 9 shows
+// the move with its own pose unbroken. It keeps its place: its correction goes
+// across the move at that tick. Left to wait for its change to settle, it stood
+// off by the move for the three seconds between (2026-11-29 23:13:29: a tracker
+// in S-16's frame for 2 s, S-16 placed again 105 mm, the tracker 10.3 cm off
+// until it left the frame, and the log's line for the move said compensated).
+// `returned`: the device was off for a moment before its new solution.
+void AnchoredUnsettledFollowsItsOwnMove(Check check, bool returned)
+{
+	std::string detail;
+	MonitorRig rig;
+	const Q g0(Eigen::AngleAxisd(-0.25, V::UnitY())), g1(Eigen::AngleAxisd(-0.22, V::UnitY()));
+	const V u0(-0.4, 0.0, 0.3), u1(-0.32, 0.01, 0.34);
+	const V at9 = AnchorAt9 + AnchorJump;
+	double offBefore = -1.0, offAfter = -1.0, offLater = -1.0, offSettled = -1.0, off10 = 0.0;
+	bool settledAtMove = true, settledAtEnd = false;
+	protocol::FrameCorrection had;
+	for (int k = 0; k < 140; ++k)
+	{
+		const double t = 10.0 + 0.05 * k;
+		rig.watch.Note(ReplaySample(1, t, V::Zero(), AnchorE0, AnchorT0), TickScale, true);
+		rig.watch.Note(ReplaySample(10, t, AnchorAt10, AnchorE0, AnchorT0), TickScale, false);
+		if (k < 6)
+			rig.watch.Note(ReplaySample(9, t, AnchorAt9, AnchorE0, AnchorT0), TickScale, false);
+		else if (returned && k < 10)
+			rig.watch.Note(ReplayOff(9, t), TickScale, false);
+		else   // into G0 at 10.3 s (10.5 s when it was off), and G0 to G1 at 12.3 s
+			rig.watch.Note(ReplaySample(9, t, at9, k >= 46 ? g1 : g0, k >= 46 ? u1 : u0), TickScale, false);
+		if (k % 5 != 0)
+			continue;
+		// Where the correction puts device 9, against where the one it had
+		// before the move put it.
+		const auto place = [&](const protocol::FrameCorrection &c, bool moved)
+		{
+			return questcal::TrackerFrameCorrections::Apply(c, (moved ? g1 : g0) * at9 + (moved ? u1 : u0));
+		};
+		if (k == 45)
+			had = rig.frames.Snapshot()[9];
+		rig.Tick(t);
+		if (k == 45)
+			offBefore = (place(rig.frames.Snapshot()[9], false) - place(had, false)).norm();
+		else if (k == 50)
+		{
+			settledAtMove = rig.watch.Settled(9);
+			offAfter = (place(rig.frames.Snapshot()[9], true) - place(had, false)).norm();
+		}
+		else if (k == 100)
+			offLater = (place(rig.frames.Snapshot()[9], true) - place(had, false)).norm();
+		else if (k == 135)
+		{
+			settledAtEnd = rig.watch.Settled(9);
+			offSettled = (place(rig.frames.Snapshot()[9], true) - place(had, false)).norm();
+		}
+		off10 = (std::max)(off10, CorrectionShift(rig.frames.Snapshot()[10], protocol::FrameCorrection{}, AnchorAt10));
+	}
+	const double moveAtDevice = ((g1 * at9 + u1) - (g0 * at9 + u0)).norm();
+	AnchoredNote(detail, "%s", rig.log.c_str());
+	AnchoredNote(detail, "the move is %.1f mm at device 9, whose change of frame is still being read (settled %d): it is "
+		"%.4f mm from where it was at the tick after the move, %.4f mm 2.5 s later, and %.4f mm once settled (%d); device "
+		"10, in the base station's frame, at most %.4f mm off its own\n", moveAtDevice * 1000.0, settledAtMove ? 1 : 0,
+		offAfter * 1000.0, offLater * 1000.0, offSettled * 1000.0, settledAtEnd ? 1 : 0, off10 * 1000.0);
+	check(returned ? "frame anchors: a device back from a loss in another frame keeps its place across a move it shows there"
+		: "frame anchors: a device whose frame change is still being read keeps its place across a move it shows",
+		rig.frames.Unsettled() == 0 && rig.frames.Disagreements() == 0 && !settledAtMove && settledAtEnd &&
+			moveAtDevice > 0.05 && offBefore == 0.0 && offAfter >= 0.0 && offAfter < 1e-6 && offLater < 1e-6 &&
+			offSettled < 1e-6 && off10 < 1e-9, detail.c_str());
+}
+
+// A restored session, so no station's frame is anchored. Device 9 comes on in
+// E0. SteamVR re-solves E0 to E1, which device 9 shows with its own pose
+// jumping, a change still being read, and E1 to E2, which it shows with its
+// pose unbroken: the correction applied to it goes across that move. The base
+// station, a solve behind, then leads the first change. Every entry is derived
+// from the correction device 9 had in E0, and it ends with that one carried
+// across both moves. Derived from the correction as applied, which already
+// held E1 to E2, E0's entry and all that follows from it held that move twice.
+void AnchoredLeadAfterItsOwnMove(Check check)
+{
+	std::string detail;
+	MonitorRig rig;
+	questcal::TrackerFrameCorrections::Frames saved{};
+	const Q n(Eigen::AngleAxisd(0.03, V::UnitY()));
+	saved[9].rotation = { n.w(), n.x(), n.y(), n.z() };
+	saved[9].translation = { { 0.02, 0.0, 0.01 } };
+	rig.frames.Restore(saved, questcal::FrameSerialKeys{});
+	const V at9 = AnchorAt9 + AnchorJump;
+	double offAfterOwnMove = -1.0;
+	bool settledAtOwnMove = true;
+	for (int k = 0; k < 60; ++k)
+	{
+		const double t = 10.0 + 0.05 * k;
+		// The base station shows both moves at 11.5 s.
+		rig.watch.Note(ReplaySample(1, t, V::Zero(), k >= 31 ? AnchorE2 : k >= 30 ? AnchorE1 : AnchorE0,
+			k >= 31 ? AnchorT2 : k >= 30 ? AnchorT1 : AnchorT0), TickScale, true);
+		// Device 9: E0 to E1 at 10.3 s, its pose jumping, and E1 to E2 at 10.8 s.
+		rig.watch.Note(ReplaySample(9, t, k >= 6 ? at9 : AnchorAt9, k >= 16 ? AnchorE2 : k >= 6 ? AnchorE1 : AnchorE0,
+			k >= 16 ? AnchorT2 : k >= 6 ? AnchorT1 : AnchorT0), TickScale, false);
+		// The monitor's first tick comes at 11.0 s, with all of that.
+		if (k < 20 || k % 5 != 0)
+			continue;
+		rig.Tick(t);
+		if (k == 20)
+		{
+			settledAtOwnMove = rig.watch.Settled(9);
+			offAfterOwnMove = (questcal::TrackerFrameCorrections::Apply(rig.frames.Snapshot()[9], AnchorE2 * at9 + AnchorT2) -
+				questcal::TrackerFrameCorrections::Apply(saved[9], AnchorE1 * at9 + AnchorT1)).norm();
+		}
+	}
+	const auto right = AnchoredAcross(AnchoredAcross(saved[9], AnchorE0, AnchorT0, AnchorE1, AnchorT1), AnchorE1, AnchorT1,
+		AnchorE2, AnchorT2);
+	// What E0's entry gives when it is the correction as applied at 11.0 s.
+	const auto twice = AnchoredAcross(AnchoredAcross(AnchoredAcross(saved[9], AnchorE1, AnchorT1, AnchorE2, AnchorT2),
+		AnchorE0, AnchorT0, AnchorE1, AnchorT1), AnchorE1, AnchorT1, AnchorE2, AnchorT2);
+	const double off9 = CorrectionShift(rig.frames.Snapshot()[9], right, at9);
+	AnchoredNote(detail, "%s", rig.log.c_str());
+	AnchoredNote(detail, "at 11.0 s device 9 (settled %d) is %.4f mm from where it was before its own move; at the end "
+		"it is %.4f mm off E0's correction across both moves (%.1f mm with the move held twice)\n", settledAtOwnMove ? 1 : 0,
+		offAfterOwnMove * 1000.0, off9 * 1000.0, CorrectionShift(twice, right, at9) * 1000.0);
+	check("frame anchors: a lead that comes after a move the device followed itself derives from the correction it had",
+		rig.frames.Unsettled() == 0 && rig.frames.Disagreements() == 0 && !settledAtOwnMove && rig.watch.Settled(9) &&
+			offAfterOwnMove >= 0.0 && offAfterOwnMove < 1e-6 && off9 < 1e-6 && CorrectionShift(twice, right, at9) > 0.01,
+		detail.c_str());
+}
+
 // The base station in E0, anchored at the start. SteamVR re-solves E0 to E1,
 // which device 9 shows first, and E1 to E2, which it shows with its own pose
 // jumping, a change still being read at the next tick: device 9 takes no entry
@@ -4145,6 +4271,9 @@ void RunTrackerFrameCorrectionScenarios(Check check)
 	AnchoredReleaseDuringChange(check);
 	AnchoredReleaseWithItsLead(check);
 	AnchoredMoveDuringChange(check);
+	AnchoredUnsettledFollowsItsOwnMove(check, false);
+	AnchoredUnsettledFollowsItsOwnMove(check, true);
+	AnchoredLeadAfterItsOwnMove(check);
 	AnchoredCaptureOfAnEntryNotTaken(check);
 	AnchoredCaptureOfAnEntryNotTakenAnchors(check);
 }

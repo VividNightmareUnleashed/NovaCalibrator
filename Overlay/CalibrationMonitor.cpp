@@ -592,19 +592,24 @@ static void UpdateTrackerFrames(CalibrationContext &ctx)
 		// the tracker).
 		const bool setup = DuringUniverseSetup(ctx, move.frameTime);
 		const bool bumped = !setup && bumpCorrection(move);
+		// A move to follow that left the device's correction as it was is not a
+		// move compensated, and the line and the counts say so: the moves read
+		// off other devices for a device whose own change of frame is still
+		// being read wait for that (TrackerFrameCorrections::Assign).
+		const bool followed = !setup && !bumped && changeOf(move.id) != nullptr;
 		const bool mounted = move.id == ctx.continuousTrackerId;
 		if (setup)
 			++ctx.frameMovesInSetup;
 		else if (bumped)
 			++ctx.bumpedStationCorrections;
-		else
+		else if (followed)
 			++ctx.frameMovesFollowed;
 		if (mounted)
 		{
 			// Observations and previous estimates already live in the
 			// normalized space. Clear the window without rebasing them.
 			ResetContinuousObservations(ctx, questcal::ContinuousAlignment::ResetReason::TargetFrameMoved);
-			if (!setup && !bumped)
+			if (followed)
 				++ctx.trackerFrameCompensations;
 		}
 		const auto &frame = ctx.trackerFrames.Snapshot()[move.id];
@@ -618,7 +623,9 @@ static void UpdateTrackerFrames(CalibrationContext &ctx)
 			move.ownJump ? " with a local pose jump" : "", yawDeg, tiltDeg, move.shiftM * 100.0,
 			setup ? "left alone during universe setup"
 				: bumped ? "left alone: SteamVR corrected a base station it found knocked"
-				: "compensated for this device",
+				: followed ? "compensated for this device"
+				: FrameWatch.Settled(move.id) ? "its correction is as it was"
+				: "not compensated while its own change of frame is read",
 			move.fromRot.w(), move.fromRot.x(), move.fromRot.y(), move.fromRot.z(),
 			move.fromTrans.x(), move.fromTrans.y(), move.fromTrans.z(),
 			move.toRot.w(), move.toRot.x(), move.toRot.y(), move.toRot.z(),
@@ -627,7 +634,7 @@ static void UpdateTrackerFrames(CalibrationContext &ctx)
 			frame.translation.v[0], frame.translation.v[1], frame.translation.v[2]);
 		if (setup) ctx.lastFrameMoveInSetup = line;
 		else if (bumped) ctx.lastBumpedStationCorrection = line;
-		else
+		else if (followed)
 		{
 			ctx.lastFrameMoveFollowed = line;
 			if (mounted) ctx.lastTrackerFrameCompensation = line;

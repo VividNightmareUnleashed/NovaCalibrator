@@ -142,7 +142,11 @@ Runtime alignment maintenance uses the timestamped pose ring and calibration sol
   it comes on) wait until it is, a join that must wait for another change of
   its frame waits instead of being dropped, and a frame change still being
   read when the next one continues it waits with it as one change rather than
-  being forgotten, so the devices in one frame end with one correction. The
+  being forgotten, so the devices in one frame end with one correction. A
+  tracker whose frame change is still being read keeps the correction it has,
+  and takes that correction across a move it shows itself in that time: it
+  stays where it was, and takes its frame's correction once the change is
+  settled. The
   correction is applied before the shared calibration and spatial field, and
   continuous calibration uses the same corrected target space. The overlay's
   correction reaches the driver some poses after the move (7 to 66 ms on a
