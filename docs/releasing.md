@@ -145,7 +145,9 @@ inputs to this workflow and must not be committed.
 
 ## Commit, push, and tag
 
-- Commit the version and release-note changes. Create an annotated
+- Commit the version change alone (`common/Version.h`). A release's notes are not
+  committed: write them to a file outside the repository, and put them on the draft
+  (Publish the GitHub Release, below). Create an annotated
   `novacalibrator-vMAJOR.MINOR.PATCH` tag on that reviewed commit and include the
   version, validation result, and upstream base in its message; the dry run above
   needs it.
@@ -209,7 +211,9 @@ inputs to this workflow and must not be committed.
   release notes once more.
 - On `alpha`, point the README's VirusTotal badge at the new zip's report (its row
   in the release's VirusTotal table) and put the new version in its label.
-- For a stable release, fast-forward `stable` to the release tag (Branches, above).
+- For a release candidate or a stable release, fast-forward `stable` to that badge
+  commit once it is pushed (Branches, above). An alpha prerelease leaves `stable`
+  where it is.
 
 ### Automatic-update contract
 
