@@ -155,6 +155,27 @@ session of 85 minutes with eight devices, one-pose steps over 1 cm fall from
 of a second with an 8 cm hold; a device is then more than 2 cm from where its
 driver has it for 53 s of the session where it was 13 s, 1.4 s at the longest.
 
+"Hide" also watches a device's first poses after a silence
+(`ServerTrackedDeviceProvider::HideTrackingReturn`), which the rules above let
+out: a step over 15 cm is never held, and the filter starts again after a
+quarter of a second without a pose. One recorded controller came back after
+660 ms 1.4 m from its place, was 1.9 m from there 74 microseconds later on the
+same pose time, and went on stepping for 91 ms before it was back. After 0.1
+to 2 s without a valid pose the device is watched for a tenth of a second, and
+for as long after that as its tracking is limited. A pose with normal tracking
+that is then more than 15 cm from the pose before it, beyond what the reported
+speed covers, keeps the position where it was shown. It stays until no such
+step has come for a tenth of a second, half a second at the most, and then
+goes to the filter's pose over 0.15 to 0.45 s, longer for a longer way. A
+return after more than 2 s is followed as it comes: the place from before says
+nothing of where the device is, and 13 recorded returns after 4 to 18 s were
+right from their first pose. The orientation is not held: on the recorded
+returns the one a device came back with was the one it kept. A device that
+comes back in another driver space is not held either. Replayed on four
+recorded sessions (356 minutes, eight devices) this holds 18 returns, and the
+largest step between two poses of the three devices with wrong positions goes
+from 1.87 m to 17 cm, from 1.23 m to 37 cm and from 72 cm to 14 cm.
+
 A pose time that stands for 50 ms while poses keep coming is no clock, and
 the stream is read by its capture time from then on, which ends the first two
 rules for it. A lighthouse device whose data is late does that for a moment

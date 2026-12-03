@@ -1311,6 +1311,228 @@ void SpaceScenarios(Check check)
 		both && withMove.size() == 3600 && without.size() == 3600 && differ == 0, text);
 }
 
+// "Hide" over a device's first poses after a silence
+// (ServerTrackedDeviceProvider::HideTrackingReturn).
+void TrackingReturnScenarios(Check check)
+{
+	// Dec 1: the right controller returned 1.4 m away after 660 ms, then
+	// changed its position by 1.91 m at the same pose time, 74 us later.
+	// Following the first return alone, or counting repeated poses as
+	// confirmation, would send the hand out into the room.
+	const auto replay = [](uint32_t mode, bool smooth, bool invalid, bool newFrame, bool firstNear)
+	{
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState plan;
+		plan.filterMask = uint64_t{1} << 3;
+		plan.filter.releaseCorrections = mode;
+		plan.filter.smooth = smooth;
+		driver->TrySetRuntimeState(plan);
+		auto send = [&](double t, double x, double offset, bool limited = false) {
+			vr::DriverPose_t p{};
+			p.poseIsValid = !(invalid && limited);
+			p.deviceIsConnected = true;
+			p.result = limited ? vr::TrackingResult_Calibrating_OutOfRange : vr::TrackingResult_Running_OK;
+			p.qRotation.w = p.qWorldFromDriverRotation.w = p.qDriverFromHeadRotation.w = 1.0;
+			p.vecWorldFromDriverTranslation[0] = newFrame && t >= 2.0 ? 1.0 : 0.0;
+			p.vecPosition[0] = x;
+			p.vecVelocity[0] = 4.0;
+			p.vecAcceleration[0] = 2.0;
+			p.poseTimeOffset = offset;
+			driver->SetPoseTimeForTest(t);
+			driver->HandleDevicePoseUpdated(3, p);
+			return p;
+		};
+		send(1.33, 0.0, 0.0);
+		send(1.34, 0.0, 0.0, true);
+		const auto first = send(2.0, firstNear ? 0.0 : 1.4, 0.0);
+		send(2.000074, -0.51, -0.000074);
+		const auto wrong = send(2.06, -0.51, 0.0);
+		// The step to the right place is a far one too: the position waits
+		// 100 ms after it, then takes 150 ms.
+		double peakStep = 0.0, old = wrong.vecPosition[0];
+		for (int i = 1; i <= 80; ++i)
+		{
+			const auto p = send(2.06 + i * Tick, 0.35, 0.0);
+			peakStep = std::max(peakStep, std::abs(p.vecPosition[0] - old));
+			old = p.vecPosition[0];
+		}
+		struct Result { double first, wrong, prediction, peakStep, final; };
+		return Result{ first.vecPosition[0], wrong.vecPosition[0],
+			std::abs(wrong.vecVelocity[0]) + std::abs(wrong.vecAcceleration[0]), peakStep, old };
+	};
+	bool hidden = true, settled = true;
+	for (bool smooth : { false, true })
+		for (bool invalid : { false, true })
+			for (bool firstNear : { false, true })
+			{
+				const auto r = replay(protocol::ReleaseHide, smooth, invalid, false, firstNear);
+				hidden = hidden && r.first == 0.0 && r.wrong == 0.0 && r.prediction == 0.0;
+				settled = settled && r.peakStep < 0.025 && std::abs(r.final - 0.35) < 0.001;
+			}
+	check("pose filter: Hide rejects contradictory returning hand positions even at the same pose time", hidden, "");
+	check("pose filter: a recovered hand reaches its new position without a delayed snap", settled, "");
+	const auto soften = replay(protocol::ReleaseSoften, true, false, false, false);
+	const auto off = replay(0, true, false, false, false);
+	const auto frame = replay(protocol::ReleaseHide, true, false, true, false);
+	check("pose filter: recovery blending is specific to Hide and to positions in the same frame",
+		soften.first == 1.4 && off.first == 1.4 && frame.first == 1.4, "");
+
+	// The hold is for a return after a short silence. After a longer one the
+	// place the device was last shown at is no guide to where it is: recorded
+	// returns after 4 to 18 s were right from their first pose, and the hold
+	// kept each up to a meter away for 0.2 to 0.4 s more.
+	const auto returnsAt = [](double silence, bool invalid)
+	{
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState plan;
+		plan.filterMask = uint64_t{ 1 } << 3;
+		plan.filter.releaseCorrections = protocol::ReleaseHide;
+		plan.filter.smooth = 1;
+		driver->TrySetRuntimeState(plan);
+		// The device comes back a quarter turn about z from where it was.
+		vr::DriverPose_t back{};
+		for (int i = 0; i < 3; ++i)
+		{
+			vr::DriverPose_t p{};
+			p.deviceIsConnected = true;
+			p.poseIsValid = !(invalid && i == 1);
+			p.result = i == 1 ? vr::TrackingResult_Calibrating_OutOfRange : vr::TrackingResult_Running_OK;
+			p.qRotation.w = p.qWorldFromDriverRotation.w = p.qDriverFromHeadRotation.w = 1.0;
+			if (i == 2)
+				p.qRotation.w = p.qRotation.z = std::sqrt(0.5);
+			p.vecPosition[0] = i == 2 ? 1.4 : 0.0;
+			driver->SetPoseTimeForTest(i == 0 ? 1.0 : i == 1 ? 1.01 : 1.01 + silence);
+			driver->HandleDevicePoseUpdated(3, p);
+			back = p;
+		}
+		return back;
+	};
+	bool shortHeld = true, longFollowed = true, turned = true;
+	for (bool invalid : { false, true })
+	{
+		const auto held = returnsAt(1.9, invalid);
+		shortHeld = shortHeld && held.vecPosition[0] == 0.0;
+		longFollowed = longFollowed && returnsAt(2.1, invalid).vecPosition[0] == 1.4;
+		// The orientation a device comes back with is the one it keeps: the one
+		// from before the silence is not held with the position.
+		turned = turned && std::abs(held.qRotation.w - std::sqrt(0.5)) < 1e-12 &&
+			std::abs(held.qRotation.z - std::sqrt(0.5)) < 1e-12 && held.qRotation.x == 0.0 && held.qRotation.y == 0.0;
+	}
+	check("pose filter: Hide holds a far return after a short silence and follows one after a long silence at once",
+		shortHeld && longFollowed, "");
+	check("pose filter: a held return keeps the orientation its poses report", turned, "");
+
+	// Device 3 with "Hide" alone, one pose at a time.
+	struct Stream
+	{
+		std::unique_ptr<ServerTrackedDeviceProvider> driver = std::make_unique<ServerTrackedDeviceProvider>();
+		Stream()
+		{
+			protocol::SetRuntimeState plan;
+			plan.filterMask = uint64_t{ 1 } << 3;
+			plan.filter.releaseCorrections = protocol::ReleaseHide;
+			driver->TrySetRuntimeState(plan);
+		}
+		double Send(double t, double x, bool limited = false)
+		{
+			vr::DriverPose_t p{};
+			p.poseIsValid = p.deviceIsConnected = true;
+			p.result = limited ? vr::TrackingResult_Calibrating_OutOfRange : vr::TrackingResult_Running_OK;
+			p.qRotation.w = p.qWorldFromDriverRotation.w = p.qDriverFromHeadRotation.w = 1.0;
+			p.vecPosition[0] = x;
+			driver->SetPoseTimeForTest(t);
+			driver->HandleDevicePoseUpdated(3, p);
+			return p.vecPosition[0];
+		}
+	};
+
+	// Limited tracking after a silence keeps the watch open: most recorded
+	// holds began on the first pose with normal tracking after it, up to 0.8 s
+	// after the silence. Half a second of normal tracking closes it.
+	const auto afterSilence = [](bool limited)
+	{
+		Stream stream;
+		for (int i = 0; i < 5; ++i)
+			stream.Send(1.0 + Tick * i, 0.0);
+		for (int i = 0; i < 125; ++i)
+			stream.Send(1.216 + Tick * i, 0.0, limited);
+		return stream.Send(1.216 + Tick * 125, 0.4);
+	};
+	check("pose filter: limited tracking after a silence keeps the watch for a far step open",
+		afterSilence(true) == 0.0 && afterSilence(false) == 0.4, "");
+
+	// Poses that go on stepping far after the return, from one side to the
+	// other every 40 ms for `seconds` and then to 0.3 m: the position stays
+	// until they have agreed for 100 ms, and half a second at the most. On
+	// 2026-12-02 a tracker's far steps went on for 108 ms after the first.
+	const auto contested = [](double seconds)
+	{
+		Stream stream;
+		stream.Send(1.0, 0.0);
+		stream.Send(1.004, 0.0, true);
+		const int sides = static_cast<int>(seconds / Tick + 0.5);
+		// The last pose that is surely held: the one before 100 ms after the
+		// last far step, or before half a second after the first.
+		const int held = std::min(sides + 25, 125) - 1;
+		struct Result { bool stays = true; double peakStep = 0.0, last = 0.0, lastPlace = 0.0; } result;
+		double before = 0.0;
+		for (int i = 0; i <= 300; ++i)
+		{
+			const double x = i >= sides ? 0.3 : i / 10 % 2 == 0 ? 0.9 : -0.5;
+			const double shown = stream.Send(1.3 + Tick * i, x);
+			if (i <= held)
+				result.stays = result.stays && shown == 0.0;
+			else
+				result.peakStep = std::max(result.peakStep, std::abs(shown - before));
+			before = result.last = shown;
+			result.lastPlace = x;
+		}
+		return result;
+	};
+	const auto agreed = contested(0.3), never = contested(2.0);
+	check("pose filter: Hide keeps a held position while its poses still step far, half a second at the most",
+		agreed.stays && agreed.peakStep < 0.025 && std::abs(agreed.last - 0.3) < 1e-6 &&
+		never.stays && std::abs(never.last - never.lastPlace) < 1e-6, "");
+
+	// A silence while a position is still on its way is a return of its own:
+	// on 2026-12-01 the controller went silent 98 ms into one hold and came
+	// back 660 ms later, 1.4 m off. The new hold starts from where the output
+	// is, whatever is left of the one before it.
+	Stream stream;
+	stream.Send(1.0, 0.0);
+	stream.Send(1.004, 0.0, true);
+	for (int i = 0; i <= 30; ++i)
+		stream.Send(1.3 + Tick * i, 0.9);
+	const double onItsWay = stream.Send(1.3 + Tick * 31, 0.9, true);
+	const double back = stream.Send(1.3 + Tick * 31 + 0.66, -0.8);
+	check("pose filter: a silence during a hold begins a new hold from where the output is",
+		onItsWay > 0.0 && onItsWay < 0.1 && back == onItsWay, "");
+
+	// A fast swing can travel more than the recovery threshold between two
+	// good poses. Include a gap between good samples and the first samples
+	// after it, while a contradictory update would still be watched.
+	auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+	protocol::SetRuntimeState plan;
+	plan.filterMask = uint64_t{1} << 3;
+	plan.filter.releaseCorrections = protocol::ReleaseHide;
+	driver->TrySetRuntimeState(plan);
+	bool follows = true;
+	for (int i = 0; i < 20; ++i)
+	{
+		const double t = 0.025 * i + (i >= 10 ? 0.3 : 0.0);
+		vr::DriverPose_t p{};
+		p.poseIsValid = p.deviceIsConnected = true;
+		p.result = vr::TrackingResult_Running_OK;
+		p.qRotation.w = p.qWorldFromDriverRotation.w = p.qDriverFromHeadRotation.w = 1.0;
+		p.vecPosition[0] = 8.0 * t;
+		p.vecVelocity[0] = 8.0;
+		driver->SetPoseTimeForTest(t);
+		driver->HandleDevicePoseUpdated(3, p);
+		follows = follows && p.vecPosition[0] == 8.0 * t && p.vecVelocity[0] == 8.0;
+	}
+	check("pose filter: Hide follows a fast hand through uninterrupted tracking and a gap between good poses", follows, "");
+}
+
 // The filters inside the driver: the settings arrive in a runtime state, and
 // each device's poses pass through its filter on the way to the runtime.
 void DriverScenarios(Check check)
@@ -1639,4 +1861,5 @@ void RunPoseFilterScenarios(Check check)
 	RestartScenarios(check);
 	SpaceScenarios(check);
 	DriverScenarios(check);
+	TrackingReturnScenarios(check);
 }

@@ -180,6 +180,17 @@ private:
 		uint32_t received = 0;      // counts that driver's poses
 	};
 	RuntimePoseRecord runtimePoses[vr::k_unMaxTrackedDeviceCount];
+	// Hide's last usable output, before calibration, under the device's pose mutex.
+	struct TrackingReturn
+	{
+		double lastValid = -1.0, watchUntil = -1.0, blendStart = -1.0;
+		double blendSeconds = 0.0;
+		double heldSince = -1.0;    // when the hold in progress began
+		vr::HmdVector3d_t shown{}, from{}, framePosition{};
+		vr::HmdQuaternion_t frameRotation{};
+	};
+	TrackingReturn trackingReturns[vr::k_unMaxTrackedDeviceCount];
+	void HideTrackingReturn(uint32_t id, const vr::DriverPose_t &raw, vr::DriverPose_t &pose, double now);
 	// "Soften jumps" holds back more of the correction a tracker or controller
 	// makes as its tracking comes back, when the other devices of its tracking
 	// system say that nothing else moved (posefilter::MaxRecoveryHeldMeters). For

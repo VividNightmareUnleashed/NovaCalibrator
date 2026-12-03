@@ -39,6 +39,28 @@ static constexpr double RecoveryWatchSeconds = 0.025;
 // The driver's own space did not move between two poses.
 static constexpr double SameSpaceMeters = 0.001;
 static constexpr double SameSpaceRadians = 0.001;
+// The right controller returned after 660 ms and reported positions 1.91 m
+// apart at one pose time. Its contradictory positions lasted about 100 ms.
+static constexpr double ReturnGapSeconds = 0.100;
+static constexpr double ReturnSettleSeconds = 0.100;
+// Another far step while a device is held starts that time again, from where
+// the output then is: its poses do not agree with each other yet. On three
+// recorded returns the far steps went on for 31, 91 and 108 ms after the
+// first. This long after the hold began the position goes to where the poses
+// are whatever they do, so a stream that never agrees does not keep a device
+// in one place.
+static constexpr double MaxReturnSettleSeconds = 0.5;
+// A silence longer than this opens no watch: the place the device was last
+// shown at says nothing of where it is now, and its return is followed as it
+// comes. On four recorded sessions 13 returns after 4 to 18 s without a valid
+// pose were right from their first pose, 18 cm to 1.04 m from that place, and
+// the hold kept each there for 0.2 to 0.4 s more. The returns with
+// contradictory positions came after 0.12 to 0.66 s.
+static constexpr double MaxReturnGapSeconds = 2.0;
+// Large relocations need more time than a few centimeters. Bound the wait
+// for a genuinely new hand position even when the previous position was far away.
+static constexpr double MinReturnBlendSeconds = 0.150, MaxReturnBlendSeconds = 0.450;
+static constexpr double ReturnTravelMetersPerSecond = 3.0;
 // How long a device is kept where it was after its driver's space moved under
 // it (HeldFrame), and how far it may have moved in that space with the same
 // pose to count as having stayed. The overlay's answer took 7 to 66 ms on a
@@ -391,6 +413,112 @@ bool ServerTrackedDeviceProvider::SteppedAlone(uint32_t id, const vr::DriverPose
 	if (watched && peers == Peers::Disturbed)
 		WithdrawRecovery(state);
 	return counts && peers == Peers::Steady;
+}
+
+// A quiet interval with limited or missing tracking makes the first positions
+// suspect, when it was short (MaxReturnGapSeconds). Only a large step in that
+// interval or immediately afterwards starts the hold. The ordinary filter
+// keeps running underneath it, so there is a current pose to blend into when
+// tracking settles.
+// Only the position is held. The orientation goes out as the poses report it:
+// on 18 recorded holds the orientation a device came back with was the one it
+// kept, through the wrong positions too, and up to 79 degrees from the one
+// before the silence, which is the stale one.
+void ServerTrackedDeviceProvider::HideTrackingReturn(uint32_t id, const vr::DriverPose_t &raw,
+	vr::DriverPose_t &pose, double now)
+{
+	auto &state = trackingReturns[id];
+	const auto &last = runtimePoses[id];
+	if (!pose.poseIsValid)
+	{
+		if (!pose.deviceIsConnected)
+			state = {};
+		return;
+	}
+	if (!poseFilterStates[id].primed || !std::isfinite(now) || now < state.lastValid)
+	{
+		state = {};
+		return;
+	}
+	const double elapsed = now - state.lastValid;
+	const bool normal = raw.result == vr::TrackingResult_Running_OK;
+	const bool gap = state.lastValid >= 0.0 && elapsed >= ReturnGapSeconds && elapsed <= MaxReturnGapSeconds;
+	if (gap || (!normal && now <= state.watchUntil))
+		state.watchUntil = now + ReturnSettleSeconds;
+	if (now <= state.watchUntil || state.blendStart >= 0.0)
+	{
+		// Coordinates on opposite sides of a base-station change cannot be
+		// compared or blended. FollowSpace and HeldFrame handle that change.
+		if (!(Distance(raw.vecWorldFromDriverTranslation, state.framePosition.v) < SameSpaceMeters) ||
+			!(Turn(raw.qWorldFromDriverRotation, state.frameRotation) < SameSpaceRadians))
+		{
+			state.watchUntil = state.blendStart = -1.0;
+		}
+		else if (normal && (!gap || !last.raw.poseIsValid || last.raw.result != vr::TrackingResult_Running_OK))
+		{
+			// A gap between good poses can include a genuine hand movement.
+			// Accept the first one, then check its corrections. Once updates
+			// resume, allow the travel the reported speed can account for.
+			const double travel = gap ? 0.0 : elapsed * std::max(questcal::posefilter::detail::Length3(raw.vecVelocity),
+				questcal::posefilter::detail::Length3(last.raw.vecVelocity));
+			// Compare measurements: a small correction on top of motion Hide
+			// already holds must not count as another large input step.
+			const double step = last.raw.poseIsValid ? Distance(raw.vecPosition, last.raw.vecPosition) :
+				Distance(raw.vecPosition, state.shown.v);
+			if (step > questcal::posefilter::MaxRecoveryStepMeters + travel)
+			{
+				// A hold begins on the first far step of a watch. A watch that
+				// is open while a position is held came with another silence,
+				// and that is a return of its own.
+				if (state.blendStart < 0.0 || now <= state.watchUntil)
+				{
+					state.from = state.shown;
+					state.heldSince = now;
+					state.blendStart = now + ReturnSettleSeconds;
+					state.blendSeconds = 0.0;
+				}
+				else if (now < state.heldSince + MaxReturnSettleSeconds)
+				{
+					// See MaxReturnSettleSeconds. A step that comes while the
+					// position is on its way is held from where that is.
+					if (now > state.blendStart)
+					{
+						state.from = state.shown;
+						state.blendSeconds = 0.0;
+					}
+					state.blendStart = std::min(now + ReturnSettleSeconds, state.heldSince + MaxReturnSettleSeconds);
+				}
+				state.watchUntil = -1.0;
+			}
+		}
+	}
+	if (state.blendStart >= 0.0)
+	{
+		const double age = now - state.blendStart;
+		// Choose the duration from the recovered position, after the bad
+		// samples have passed. Keep it fixed once the blend begins.
+		if (age > 0.0 && state.blendSeconds == 0.0)
+			state.blendSeconds = std::clamp(Distance(pose.vecPosition, state.from.v) / ReturnTravelMetersPerSecond,
+				MinReturnBlendSeconds, MaxReturnBlendSeconds);
+		const double t = age > 0.0 ? age / state.blendSeconds : 0.0;
+		if (t < 1.0)
+		{
+			const double share = t * t * (3.0 - 2.0 * t);
+			for (int i = 0; i < 3; ++i)
+			{
+				pose.vecPosition[i] = (1.0 - share) * state.from.v[i] + share * pose.vecPosition[i];
+				// Predict only the share of the measured motion being shown.
+				pose.vecVelocity[i] *= share;
+				pose.vecAcceleration[i] *= share;
+			}
+		}
+		else
+			state.blendStart = -1.0;
+	}
+	std::copy_n(pose.vecPosition, 3, state.shown.v);
+	std::copy_n(raw.vecWorldFromDriverTranslation, 3, state.framePosition.v);
+	state.frameRotation = raw.qWorldFromDriverRotation;
+	state.lastValid = now;
 }
 
 // The frame correction this pose gets. When a tracker's or controller's
@@ -835,6 +963,10 @@ void ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 	if (runtimePoses[openVRID].seen)
 		questcal::driverfilter::FollowSpace(poseFilterStates[openVRID], runtimePoses[openVRID].raw, raw, nowSeconds);
 	questcal::driverfilter::Apply(filter, poseFilterStates[openVRID], nowSeconds, pose, alone);
+	if (filter.hideJumps)
+		HideTrackingReturn(openVRID, raw, pose, nowSeconds);
+	else if (trackingReturns[openVRID].lastValid >= 0.0)
+		trackingReturns[openVRID] = {};
 	if (body)
 		NotePeerMotion(openVRID, raw, tf.control.enabled, nowSeconds);
 
