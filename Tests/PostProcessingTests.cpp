@@ -60,24 +60,31 @@ void DeviceScenarios(Check check)
 		!settings.enabled && settings.oneEuro == Strength::Medium && settings.softenJumps && filtered == 3 &&
 			Filtered(settings, room[2]) && Filtered(settings, room[3]) && !Filtered(settings, room[4]) &&
 			!Filtered(settings, room[0]) && !Filtered(settings, room[1]) && !Filtered(settings, room[6]) &&
+			TakesOneEuro(DeviceKind::Headset) && !TakesJumps(DeviceKind::Headset) &&
+			!TakesOneEuro(DeviceKind::HeadsetTracker) && !TakesJumps(DeviceKind::HeadsetTracker) &&
 			classic == 6 && !ClassicOn(settings, room), detail);
 
 	// The player's choices win over the defaults, for the devices that can
-	// take them, and the headset tracker takes none whatever is stored.
+	// take them. The headset takes "One Euro" and never "Jumps", and the
+	// headset tracker takes none whatever is stored.
 	const bool set = SetFiltered(settings, "LHR-LEFT", true) && SetFiltered(settings, "LHR-HIP", false) &&
 		SetFiltered(settings, "LHR-MOUNT", true) && SetFiltered(settings, "HMD-1", true) &&
 		SetClassicPercent(settings, "HMD-1", 20) && SetClassicPercent(settings, "LHR-FOOT", 47) &&
 		SetClassicPercent(settings, "LHR-MOUNT", 80) && SetClassicPercent(settings, "LHR-LEFT", 3) &&
 		SetClassicPercent(settings, "LHR-RIGHT", 250);
 	const bool refused = !SetFiltered(settings, "", true) && !SetClassicPercent(settings, std::string(MaxSerialBytes + 1, 'x'), 50);
-	snprintf(detail, sizeof detail, "hip %d, left %d, mount %d, headset %d; classic headset %d, foot %d, mount %d, left %d, "
-		"right %d; %zu values kept", Filtered(settings, room[2]), Filtered(settings, room[4]), Filtered(settings, room[1]),
-		Filtered(settings, room[0]), ClassicPercent(settings, room[0]), ClassicPercent(settings, room[3]),
+	snprintf(detail, sizeof detail, "hip %d, left %d (jumps %d), mount %d (jumps %d), headset %d (jumps %d); classic "
+		"headset %d, foot %d, mount %d, left %d, right %d; %zu values kept", Filtered(settings, room[2]),
+		Filtered(settings, room[4]), JumpsFiltered(settings, room[4]), Filtered(settings, room[1]),
+		JumpsFiltered(settings, room[1]), Filtered(settings, room[0]), JumpsFiltered(settings, room[0]),
+		ClassicPercent(settings, room[0]), ClassicPercent(settings, room[3]),
 		ClassicPercent(settings, room[1]), ClassicPercent(settings, room[4]), ClassicPercent(settings, room[5]),
 		settings.classic.size());
-	check("post processing: a choice wins over the default, a value keeps to its steps, and the headset tracker takes neither",
-		set && refused && !Filtered(settings, room[2]) && Filtered(settings, room[4]) && !Filtered(settings, room[1]) &&
-			!Filtered(settings, room[0]) && ClassicPercent(settings, room[0]) == 20 &&
+	check("post processing: a choice wins over the default, a value keeps to its steps, the headset takes \"One Euro\" "
+		"and not \"Jumps\", and the headset tracker takes neither",
+		set && refused && !Filtered(settings, room[2]) && Filtered(settings, room[4]) && JumpsFiltered(settings, room[4]) &&
+			!Filtered(settings, room[1]) && !JumpsFiltered(settings, room[1]) && Filtered(settings, room[0]) &&
+			!JumpsFiltered(settings, room[0]) && ClassicPercent(settings, room[0]) == 20 &&
 			ClassicPercent(settings, room[3]) == 45 && ClassicPercent(settings, room[1]) == 0 &&
 			ClassicPercent(settings, room[4]) == 5 && ClassicPercent(settings, room[5]) == 100 &&
 			ClassicOn(settings, room) && SetClassicPercent(settings, "LHR-LEFT", 0) && settings.classic.count("LHR-LEFT") == 0,
@@ -170,6 +177,38 @@ void PlanScenarios(Check check)
 	check("post processing: each strength asks for its measured filter, and the driver accepts every plan",
 		matched == 8 && accepted == 8 && hidden.filter.releaseCorrections == protocol::ReleaseHide &&
 			hiddenOff.filter.releaseCorrections == 0 && hideTaken && moreRefused, detail);
+
+	// The headset in the driver's mask: only when the player picks it and
+	// "One Euro" runs. The driver leaves "Jumps" out at OpenVR's headset id
+	// alone, so a headset at another id is marked only while "Jumps" is off,
+	// and the headset tracker never is.
+	{
+		Settings head;
+		head.enabled = true;
+		std::vector<Device> heads = room;
+		heads.push_back({ 7, DeviceKind::Headset, "HMD-2" });
+		const uint64_t unpicked = PlanFor(head, heads, true, false).filterMask;
+		const bool picked = SetFiltered(head, "HMD-1", true) && SetFiltered(head, "HMD-2", true) &&
+			SetFiltered(head, "LHR-MOUNT", true);
+		const uint64_t soften = PlanFor(head, heads, true, false).filterMask;
+		head.hideJumps = true;
+		const uint64_t hide = PlanFor(head, heads, true, false).filterMask;
+		head.softenJumps = head.hideJumps = false;
+		const uint64_t smoothOnly = PlanFor(head, heads, true, false).filterMask;
+		head.softenJumps = true;
+		head.oneEuro = Strength::Off;
+		const uint64_t jumpsOnly = PlanFor(head, heads, true, false).filterMask;
+		head.softenJumps = false;
+		const DriverPlan neither = PlanFor(head, heads, true, false);
+		snprintf(detail, sizeof detail, "masks: not picked 0x%llx; picked with \"Soften\" 0x%llx, with \"Hide\" 0x%llx, "
+			"\"One Euro\" alone 0x%llx, \"Jumps\" alone 0x%llx, neither 0x%llx", static_cast<unsigned long long>(unpicked),
+			static_cast<unsigned long long>(soften), static_cast<unsigned long long>(hide),
+			static_cast<unsigned long long>(smoothOnly), static_cast<unsigned long long>(jumpsOnly),
+			static_cast<unsigned long long>(neither.filterMask));
+		check("post processing: the headset is filtered only when it is picked and \"One Euro\" runs, and never takes \"Jumps\"",
+			picked && unpicked == Bits({ 2, 3 }) && soften == Bits({ 0, 2, 3 }) && hide == Bits({ 0, 2, 3 }) &&
+				smoothOnly == Bits({ 0, 2, 3, 7 }) && jumpsOnly == Bits({ 2, 3 }) && neither.filterMask == 0, detail);
+	}
 
 	// While OpenVR-SmoothTracking runs ahead, "Classic" takes nothing more off
 	// and the other two filters stay.

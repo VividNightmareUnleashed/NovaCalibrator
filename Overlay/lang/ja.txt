@@ -1458,8 +1458,10 @@ en: While this switch is on, other post-processing add-ons, such as "OpenVR-Smoo
 ja: このスイッチがオンの間、Nova Calibrator がフィルターをかけるデバイスには、「OpenVR-SmoothTracking」などのほかのポストプロセス用アドオンは効果がありません。
 en: Devices to filter
 ja: フィルターをかけるデバイス
-en: This filter never changes the headset or the headset tracker.
-ja: このフィルターがヘッドセットとヘッドセットトラッカーを変更することはありません。
+en: "One Euro" and "Jumps" use the same devices. "Jumps" never changes the headset. No filter changes the headset tracker.
+ja: 「One Euro」と「ジャンプ」は同じデバイスを使います。「ジャンプ」がヘッドセットを変更することはありません。ヘッドセットトラッカーはどのフィルターも変更しません。
+en: On the headset, "One Euro" can cause motion sickness.
+ja: ヘッドセットに「One Euro」を使うと、VR 酔いの原因になる場合があります。
 en: Tracking quality
 ja: トラッキングの品質
 en: Tracking is normal.

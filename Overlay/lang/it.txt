@@ -1462,8 +1462,10 @@ en: While this switch is on, other post-processing add-ons, such as "OpenVR-Smoo
 it: Mentre questo interruttore è attivo, gli altri componenti aggiuntivi di post-elaborazione, come "OpenVR-SmoothTracking", non hanno effetto sui dispositivi che Nova Calibrator filtra.
 en: Devices to filter
 it: Dispositivi da filtrare
-en: This filter never changes the headset or the headset tracker.
-it: Questo filtro non modifica mai il visore né il tracker del visore.
+en: "One Euro" and "Jumps" use the same devices. "Jumps" never changes the headset. No filter changes the headset tracker.
+it: "One Euro" e "Salti" usano gli stessi dispositivi. "Salti" non modifica mai il visore. Nessun filtro modifica il tracker del visore.
+en: On the headset, "One Euro" can cause motion sickness.
+it: Sul visore, "One Euro" può causare nausea.
 en: Tracking quality
 it: Qualità del tracciamento
 en: Tracking is normal.

@@ -1848,6 +1848,53 @@ void DriverScenarios(Check check)
 	check("pose filter: sparse peers, a new movement sample and a large relocation keep the ordinary limits",
 		recovery(0, 3, 0.1036, false).first > 0.08 && recovery(0, 5, 0.1036, true).first == 0.1036 &&
 		recovery(0, 5, 0.25, false).first >= 0.229 && recovery(0, 5, 0.1036, false, false).first > 0.08, "");
+
+	// The headset and a tracker in the mask, with "Hide" asked for both: the
+	// headset (OpenVR id 0) is smoothed when "One Euro" runs, and "Jumps" never
+	// holds it back (driverfilter::ForDevice), where it holds the tracker's.
+	const auto headsetAndTracker = [&](bool smooth, bool newTimes, double step, double &headsetOut, double &trackerOut,
+		double &headsetVelocity) {
+		auto driver = std::make_unique<ServerTrackedDeviceProvider>();
+		protocol::SetRuntimeState plan;
+		plan.filterMask = (uint64_t{ 1 } << vr::k_unTrackedDeviceIndex_Hmd) | (uint64_t{ 1 } << 3);
+		plan.filter.smooth = smooth ? 1u : 0u;
+		plan.filter.speedGain = plan.filter.turnGain = 0.0;
+		plan.filter.releaseCorrections = protocol::ReleaseHide;
+		const bool sent = driver->TrySetRuntimeState(plan);
+		driver->SetDeviceClassForTest(vr::k_unTrackedDeviceIndex_Hmd, vr::TrackedDeviceClass_HMD, 1);
+		driver->SetDeviceClassForTest(3, vr::TrackedDeviceClass_GenericTracker, 1);
+		const auto send = [&](uint32_t id, double at, double x, double age, double *velocity) {
+			driver->SetPoseTimeForTest(at);
+			auto pose = still();
+			pose.vecPosition[0] = x;
+			pose.vecVelocity[1] = 2.0;
+			pose.poseTimeOffset = age;
+			driver->HandleDevicePoseUpdated(id, pose);
+			if (velocity)
+				*velocity = pose.vecVelocity[1];
+			return pose.vecPosition[0];
+		};
+		for (uint32_t id : { vr::k_unTrackedDeviceIndex_Hmd, 3u })
+			send(id, 1.0, 0.0, 0.0, nullptr);
+		driver->ResendQuietPosesForTest();
+		for (int i = 1; i <= 30; ++i)
+			for (uint32_t id : { vr::k_unTrackedDeviceIndex_Hmd, 3u })
+				send(id, 1.0 + i * Tick, 0.0, 0.0, nullptr);
+		// The step on a new pose time, or on the last pose time sent again.
+		const double at = 1.0 + (newTimes ? 31 * Tick : 30 * Tick + 0.0002), age = newTimes ? 0.0 : -0.0002;
+		headsetOut = send(vr::k_unTrackedDeviceIndex_Hmd, at, step, age, &headsetVelocity);
+		trackerOut = send(3, at, step, age, nullptr);
+		return sent;
+	};
+	double headsetHeld = 0.0, trackerHeld = 0.0, headsetSmooth = 0.0, trackerSmooth = 0.0, velocity = 0.0, unused = 0.0;
+	const bool heldSent = headsetAndTracker(false, false, 0.06, headsetHeld, trackerHeld, unused);
+	const bool smoothSent = headsetAndTracker(true, true, 0.1, headsetSmooth, trackerSmooth, velocity);
+	snprintf(detail, sizeof detail, "a 60 mm correction with \"Hide\": the headset goes out %.2f mm, the tracker %.2f mm; "
+		"a 100 mm step with \"One Euro\" too: the headset at %.5f m (a filter step is %.5f), velocity %.2f of 2",
+		headsetHeld * 1000.0, trackerHeld * 1000.0, headsetSmooth, expected, velocity);
+	check("pose filter: the driver smooths the headset with \"One Euro\" and never holds it back with \"Jumps\"",
+		heldSent && smoothSent && headsetHeld == 0.06 && std::abs(trackerHeld - 0.04) < 1e-8 &&
+			std::fabs(headsetSmooth - expected) < 1.0e-9 && velocity == 2.0, detail);
 }
 
 } // namespace

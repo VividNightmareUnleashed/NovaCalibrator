@@ -547,7 +547,7 @@ inline std::string CheckDriverRequest(const uint8_t *data, size_t size)
 		for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; ++id)
 		{
 			slot.Store(filters.filter, ((filters.filterMask >> id) & 1) != 0, filters.predictionCut[id]);
-			if (!questcal::posefilter::Usable(slot.Load()))
+			if (!questcal::posefilter::Usable(questcal::driverfilter::ForDevice(slot.Load(), id)))
 				return "accepted pose filters give a device settings its filter cannot use";
 		}
 	}

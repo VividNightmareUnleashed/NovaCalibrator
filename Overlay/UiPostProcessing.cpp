@@ -352,13 +352,14 @@ void AddOptions(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Op
 	});
 }
 
-// "Devices": the pictures of the filtered devices, their names, and the
-// button that opens the sheet to change them.
-void AddDevicesRow(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Listed> &listed)
+// "Devices": the pictures of the devices the pane's filter acts on, their
+// names, and the button that opens the sheet to change them. The list is one
+// for both filters, but "Jumps" leaves out the headset (pp::TakesJumps).
+void AddDevicesRow(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Listed> &listed, bool jumps)
 {
 	std::vector<Listed> filtered;
 	for (const Listed &entry : listed)
-		if (pp::Filtered(CalCtx.postProcessing, entry.device))
+		if (jumps ? pp::JumpsFiltered(CalCtx.postProcessing, entry.device) : pp::Filtered(CalCtx.postProcessing, entry.device))
 			filtered.push_back(entry);
 
 	const std::string heading = Tr("Devices");
@@ -381,9 +382,9 @@ void AddDevicesRow(Build &b, YGNodeRef pane, float paneInnerW, const std::vector
 	bool distinct = true;
 	for (size_t i = 0; i < filtered.size(); ++i)
 	{
-		const std::string name = DeviceDisplayName(*filtered[i].dev);
+		const std::string name = RowName(filtered[i]);
 		for (size_t k = 0; k < i; ++k)
-			distinct = distinct && DeviceDisplayName(*filtered[k].dev) != name;
+			distinct = distinct && RowName(filtered[k]) != name;
 		summary += (i > 0 ? ", " : "") + name;
 	}
 	if (filtered.empty())
@@ -450,7 +451,7 @@ void OneEuroPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<L
 		static_cast<int>(strength),
 		[](int picked) { EditSettings([picked](pp::Settings &s) { s.oneEuro = static_cast<pp::Strength>(picked); }); });
 	if (strength != pp::Strength::Off)
-		AddDevicesRow(b, pane, paneInnerW, listed);
+		AddDevicesRow(b, pane, paneInnerW, listed, false);
 }
 
 void SoftenJumpsPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Listed> &listed)
@@ -472,7 +473,7 @@ void SoftenJumpsPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vect
 		!on ? 0 : CalCtx.postProcessing.hideJumps ? 2 : 1,
 		[](int picked) { EditSettings([picked](pp::Settings &s) { s.softenJumps = picked != 0; s.hideJumps = picked == 2; }); });
 	if (on)
-		AddDevicesRow(b, pane, paneInnerW, listed);
+		AddDevicesRow(b, pane, paneInnerW, listed, true);
 }
 
 // One device's "Classic" value: its picture, its name, a slider in steps of
@@ -821,7 +822,8 @@ float BuildPostProcessingPage(const VRState &state, ImVec2 origin, float width)
 }
 
 // ---------------------------------------------------------------------------
-// The sheet: the devices "One Euro" and "Soften jumps" act on
+// The sheet: the devices "One Euro" and "Soften jumps" act on ("Jumps" not
+// on the headset)
 // ---------------------------------------------------------------------------
 
 namespace
@@ -847,7 +849,7 @@ bool FilterDeviceTile(const Listed &entry, const FlexRect &r, bool chosen)
 	art.min = ImVec2(r.Center().x - 32.0f, r.min.y + 20.0f);
 	art.max = ImVec2(art.min.x + 64.0f, art.min.y + 64.0f);
 	DeviceArt(dl, *entry.dev, art, chosen ? 1.0f : 0.5f);
-	const std::string name = ui::Ellipsize(ui::type::Strong, DeviceDisplayName(*entry.dev), r.W() - 20.0f);
+	const std::string name = ui::Ellipsize(ui::type::Strong, RowName(entry), r.W() - 20.0f);
 	ui::DrawLine(dl, ui::type::Strong, ImVec2(r.Center().x - ui::MeasureLine(ui::type::Strong, name.c_str()).x * 0.5f,
 		art.max.y + 8.0f), chosen ? ui::col::Text : ui::col::Muted, name.c_str());
 	if (chosen)
@@ -867,9 +869,13 @@ bool FilterDeviceTile(const Listed &entry, const FlexRect &r, bool chosen)
 void BuildFilterDevicesSheet(const VRState &state)
 {
 	std::vector<Listed> listed;
+	bool headset = false;
 	for (const Listed &entry : ListDevices(state))
-		if (pp::TakesFilters(entry.device.kind))
+		if (pp::TakesOneEuro(entry.device.kind))
+		{
 			listed.push_back(entry);
+			headset = headset || entry.device.kind == pp::DeviceKind::Headset;
+		}
 
 	// Three tiles to a row; past four rows the tiles scroll.
 	const int columns = 3;
@@ -877,8 +883,22 @@ void BuildFilterDevicesSheet(const VRState &state)
 	const int rows = (std::max)(1, (static_cast<int>(listed.size()) + columns - 1) / columns);
 	const int shownRows = (std::min)(rows, 4);
 	const float gridH = tileH * static_cast<float>(shownRows) + gap * static_cast<float>(shownRows - 1);
-	const float titleH = 32.0f, footerH = 44.0f;
-	const FlexRect c = SheetPanel(contentW + 64.0f, 28.0f + titleH + 20.0f + gridH + 22.0f + footerH + 32.0f);
+
+	// What the player might worry about, said once, beside the way out: both
+	// filters share this choice of devices (pp::Settings::filtered), and only
+	// "One Euro" takes the headset. A translation can make it a line longer.
+	const float doneW = ui::PillWidth("Done", 17.0f);
+	const ui::TextLines promise = ui::WrapText(ui::type::Footnote,
+		Tr("\"One Euro\" and \"Jumps\" use the same devices. \"Jumps\" never changes the headset. No filter changes "
+			"the headset tracker."), contentW - doneW - 20.0f);
+	// The headset's risk, where the player picks it, as the "Classic" pane
+	// says it.
+	const float warnIndent = 30.0f;
+	const ui::TextLines risk = ui::WrapText(ui::type::Body, Tr("On the headset, \"One Euro\" can cause motion sickness."),
+		contentW - warnIndent);
+	const float riskH = headset ? risk.height + 18.0f : 0.0f;
+	const float titleH = 32.0f, footerH = (std::max)(44.0f, std::ceil(promise.height));
+	const FlexRect c = SheetPanel(contentW + 64.0f, 28.0f + titleH + 20.0f + gridH + 22.0f + riskH + footerH + 32.0f);
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	ui::DrawLine(dl, ui::type::SheetHeading, c.min, ui::col::Text, Tr("Devices to filter"));
 
@@ -914,14 +934,17 @@ void BuildFilterDevicesSheet(const VRState &state)
 		ImGui::EndChild();
 	}
 
-	// What the player might worry about, said once, beside the way out.
+	if (headset)
+	{
+		const float top = gridMin.y + gridH + 22.0f;
+		ui::DrawIcon(dl, ui::Icon::Warn, ImVec2(c.min.x + 11.0f, top + 12.0f), 20.0f, ui::col::Caution);
+		ui::DrawLines(dl, ui::type::Body, risk, ImVec2(c.min.x + warnIndent, top), c.W() - warnIndent, ui::col::Caution);
+	}
+
 	FlexRect done;
-	const float doneW = ui::PillWidth("Done", 17.0f);
-	done.min = ImVec2(c.max.x - doneW, c.max.y - footerH);
-	done.max = c.max;
-	const ui::TextLines promise = ui::WrapText(ui::type::Footnote,
-		Tr("This filter never changes the headset or the headset tracker."), done.min.x - 20.0f - c.min.x);
-	ui::DrawLines(dl, ui::type::Footnote, promise, ImVec2(c.min.x, done.Center().y - promise.height * 0.5f),
+	done.min = ImVec2(c.max.x - doneW, c.max.y - footerH * 0.5f - 22.0f);
+	done.max = ImVec2(c.max.x, done.min.y + 44.0f);
+	ui::DrawLines(dl, ui::type::Footnote, promise, ImVec2(c.min.x, c.max.y - footerH * 0.5f - promise.height * 0.5f),
 		done.min.x - 20.0f - c.min.x, ui::col::Muted);
 	if (ui::PillButton("##donefilterdevices", "Done", ui::Btn::Primary, done, ui::Icon::None, 17.0f) ||
 		(EscapePressed() && !DialogOpen()))

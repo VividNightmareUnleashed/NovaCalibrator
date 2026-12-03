@@ -23,9 +23,11 @@
 //    ("Hide": slowly at rest, faster while the device moves).
 //  - "Classic": a part of a device's reported velocities is taken off, as the
 //    add-on OpenVR-SmoothTracking does, so the runtime predicts less.
-// The first two act on the devices the player picked, never the headset or
-// the headset tracker. "Classic" has one value for each device, the headset
-// included.
+// The first two act on the devices the player picked, one list for both.
+// "One Euro" can take the headset; "Jumps" never does, because a jump held
+// back on the headset moves the player's view away from the head. Neither
+// takes the headset tracker. "Classic" has one value for each device, the
+// headset included.
 namespace questcal
 {
 namespace postprocess
@@ -52,8 +54,9 @@ struct Settings
 	bool softenJumps = true;
 	// With softenJumps: "Hide" in place of "Soften".
 	bool hideJumps = false;
-	// Whether "One Euro" and "Soften jumps" act on a device, by serial. Only
-	// the player's own choices: a device with no entry follows DefaultFiltered.
+	// Whether "One Euro" and "Soften jumps" act on a device, by serial ("Jumps"
+	// never on the headset: TakesJumps). Only the player's own choices: a
+	// device with no entry follows DefaultFiltered.
 	std::map<std::string, bool> filtered;
 	// "Classic": the percent taken off a device's velocities, by serial. Only
 	// values above 0.
@@ -102,20 +105,30 @@ inline DeviceKind KindOf(vr::ETrackedDeviceClass deviceClass, bool virtualSystem
 	}
 }
 
-// "One Euro" and "Soften jumps" are for what the player wears and holds.
-inline bool TakesFilters(DeviceKind kind)
+// "Soften jumps" is for what the player wears and holds. Never the headset:
+// a correction held back there moves the view away from where the head is,
+// which can cause motion sickness.
+inline bool TakesJumps(DeviceKind kind)
 {
 	return kind == DeviceKind::Tracker || kind == DeviceKind::Controller;
+}
+
+// "One Euro" takes the headset too: its strengths add at most 4.6 ms of delay
+// in movement (FilterFor).
+inline bool TakesOneEuro(DeviceKind kind)
+{
+	return kind == DeviceKind::Headset || TakesJumps(kind);
 }
 
 // "Classic" takes the headset too, as the add-on it follows does.
 inline bool TakesClassic(DeviceKind kind)
 {
-	return kind == DeviceKind::Headset || TakesFilters(kind);
+	return kind == DeviceKind::Headset || TakesJumps(kind);
 }
 
 // Body trackers are filtered until the player says otherwise; a controller
-// is not, because a hand notices any change first.
+// is not, because a hand notices any change first, and the headset is not,
+// because the head notices it before the hand.
 inline bool DefaultFiltered(DeviceKind kind)
 {
 	return kind == DeviceKind::Tracker;
@@ -132,13 +145,20 @@ inline int ClampClassicPercent(int percent)
 	return (clamped + ClassicStepPercent / 2) / ClassicStepPercent * ClassicStepPercent;
 }
 
-// Whether the two pose filters act on this device when they are on.
+// Whether the device is picked in the list the two pose filters share:
+// "One Euro" acts on it when it is on.
 inline bool Filtered(const Settings &settings, const Device &device)
 {
-	if (!TakesFilters(device.kind) || !ValidSerial(device.serial))
+	if (!TakesOneEuro(device.kind) || !ValidSerial(device.serial))
 		return false;
 	const auto choice = settings.filtered.find(device.serial);
 	return choice != settings.filtered.end() ? choice->second : DefaultFiltered(device.kind);
+}
+
+// Whether "Soften jumps" acts on this device when it is on.
+inline bool JumpsFiltered(const Settings &settings, const Device &device)
+{
+	return TakesJumps(device.kind) && Filtered(settings, device);
 }
 
 inline int ClassicPercent(const Settings &settings, const Device &device)
@@ -247,12 +267,17 @@ inline DriverPlan PlanFor(const Settings &settings, const std::vector<Device> &d
 	if (!active || !settings.enabled)
 		return plan;
 	plan.filter = FilterFor(settings.oneEuro, settings.softenJumps, settings.hideJumps);
-	const bool filters = plan.filter.smooth != 0 || plan.filter.releaseCorrections != 0;
+	const bool smooth = plan.filter.smooth != 0, jumps = plan.filter.releaseCorrections != 0;
 	for (const Device &device : devices)
 	{
 		if (device.id >= vr::k_unMaxTrackedDeviceCount)
 			continue;
-		if (filters && Filtered(settings, device))
+		// The driver has one filter for every device in the mask, and leaves
+		// "Jumps" out only at OpenVR's headset id (driverfilter::ForDevice). A
+		// headset anywhere else is marked only while "Jumps" is off.
+		const bool jumpsRefused = jumps && device.kind == DeviceKind::Headset &&
+			device.id != vr::k_unTrackedDeviceIndex_Hmd;
+		if (((smooth && Filtered(settings, device)) || (jumps && JumpsFiltered(settings, device))) && !jumpsRefused)
 			plan.filterMask |= uint64_t{ 1 } << device.id;
 		if (!classicPaused)
 			plan.predictionCut[device.id] = ClassicPercent(settings, device) / 100.0;

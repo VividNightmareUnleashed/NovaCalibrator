@@ -926,7 +926,7 @@ void ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 	// driver's motion back, so that code's post-processing has no effect on it;
 	// any other device keeps what that code made of its pose. The settings are
 	// loaded once: a pose gets its motion back exactly when a filter then acts.
-	const questcal::posefilter::Settings filter = poseFilters[openVRID].Load();
+	const questcal::posefilter::Settings filter = questcal::driverfilter::ForDevice(poseFilters[openVRID].Load(), openVRID);
 	if (own && questcal::driverfilter::Acts(filter) && questcal::driverfilter::TakeOwnMotion(pose, *own))
 		ownMotionRestored.fetch_add(1, std::memory_order_relaxed);
 

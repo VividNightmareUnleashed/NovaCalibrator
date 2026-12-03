@@ -69,6 +69,20 @@ struct AtomicSettings
 	}
 };
 
+// The settings a device's poses are filtered with. "Jumps" never acts on the
+// headset, whatever the overlay sends: a correction held back there moves the
+// player's view away from where the head is. "One Euro" and the prediction cut
+// still act on it when its bit is in the mask.
+inline posefilter::Settings ForDevice(posefilter::Settings settings, uint32_t openVRID) noexcept
+{
+	if (openVRID == vr::k_unTrackedDeviceIndex_Hmd)
+	{
+		settings.releaseCorrections = false;
+		settings.hideJumps = false;
+	}
+	return settings;
+}
+
 // The settings make the filter act on a device's poses: the device is one
 // this driver post-processes.
 inline bool Acts(const posefilter::Settings &settings) noexcept
