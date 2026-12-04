@@ -23,7 +23,7 @@ enum class PreviewScenario
 	Recorder, RecorderLive, RecorderLiveFull, RecorderEmpty, RecorderWarning, RecorderDelete,
 	SetupWelcome, SetupHeadset, SetupTrackers, SetupUpdates, SetupCalibrate,
 	PostProcessing, PostProcessingOff, PostProcessingClassic, PostProcessingJumps, PostProcessingDevices,
-	PostProcessingPaused, PostProcessingAddOn
+	PostProcessingPaused, PostProcessingAddOn, PostProcessingClassicOff
 };
 extern PreviewScenario g_uiPreviewScenario;
 

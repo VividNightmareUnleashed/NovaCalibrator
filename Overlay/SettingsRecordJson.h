@@ -276,6 +276,10 @@ inline void ParsePostProcessing(SettingsRecord &settings, const picojson::object
 			if (percent >= 0.0 && percent <= 100.0)
 				postprocess::SetClassicPercent(parsed, entry.first, static_cast<int>(std::lround(percent)));
 		}
+	// A record from before "Classic" had a switch has none: "Classic" was on
+	// when a device had a value, and stays on.
+	parsed.classicEnabled = HasTypedValue<bool>(stored, "classic_enabled")
+		? stored.at("classic_enabled").get<bool>() : !parsed.classic.empty();
 	settings.postProcessing = std::move(parsed);
 }
 
@@ -291,6 +295,7 @@ inline void WritePostProcessing(const SettingsRecord &settings, picojson::object
 	stored["soften_jumps"].set<bool>(source.softenJumps);
 	if (source.hideJumps)
 		stored["hide_jumps"].set<bool>(source.hideJumps);
+	stored["classic_enabled"].set<bool>(source.classicEnabled);
 	if (!source.filtered.empty())
 	{
 		picojson::object filtered;

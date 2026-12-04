@@ -85,10 +85,10 @@ void DeviceArt(ImDrawList *dl, const VRDevice &dev, const FlexRect &box, float a
 		DrawDeviceArt(dl, dev, box, ui::Fade(ui::col::Muted, alpha));
 }
 
-// The name a row shows. The headset is "HMD" on this page.
+// The name a row shows.
 std::string RowName(const Listed &entry)
 {
-	return entry.device.kind == pp::DeviceKind::Headset ? std::string(Tr("HMD")) : DeviceDisplayName(*entry.dev);
+	return entry.device.kind == pp::DeviceKind::Headset ? std::string(Tr("Headset")) : DeviceDisplayName(*entry.dev);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,7 +203,15 @@ struct Build
 	// long one does not make the page scroll; and the least it is cut to.
 	YGNodeRef list = nullptr;
 	float listLeast = 0.0f;
+	// The pane's choices and the rows they make. A pane too long for the
+	// window makes them lower before the page scrolls.
+	std::vector<YGNodeRef> options;
+	int optionRows = 0;
 };
+
+// A choice's height, and the least a long pane makes it: its 68 px picture
+// keeps 8 px over and under it.
+constexpr float kOptionH = 100.0f, kOptionLeast = 84.0f;
 
 // A rounded note with its icon; returns the column its paragraphs go in.
 YGNodeRef AddNote(Build &b, YGNodeRef parent, float marginTop, ui::Icon icon, ImU32 iconInk, ImU32 fill, ImU32 edge)
@@ -242,8 +250,9 @@ YGNodeRef AddParagraph(Build &b, YGNodeRef column, const std::string &marked, fl
 }
 
 // The pane's title, with a quieter part after it ("(Recommended)") or a
-// badge ("Local").
-void AddPaneTitle(Build &b, YGNodeRef pane, const char *english, const char *quietEnglish, const char *badgeEnglish)
+// badge ("Legacy"). Returns the title's row, for a pane that puts a control at
+// its end.
+YGNodeRef AddPaneTitle(Build &b, YGNodeRef pane, const char *english, const char *quietEnglish, const char *badgeEnglish)
 {
 	YGNodeRef row = b.fl.Add(pane);
 	YGNodeStyleSetHeight(row, 32.0f);
@@ -268,10 +277,11 @@ void AddPaneTitle(Build &b, YGNodeRef pane, const char *english, const char *qui
 			ui::DrawLine(b.dl, style, ImVec2(a.x + 10.0f, a.y), ui::col::Caution, badge);
 		}
 	});
+	return row;
 }
 
 // One of a filter's choices: its small picture, its name and, on the one a
-// new install starts with, "(default)" under it.
+// new install starts with, "(Default)" under it.
 struct Option
 {
 	const char *english;
@@ -320,7 +330,7 @@ bool OptionCard(const char *id, const FlexRect &r, const Option &option, bool ch
 	{
 		ui::DrawLine(dl, ui::type::Item, ImVec2(x, r.Center().y - 24.0f), ui::col::Text, name.c_str());
 		const ui::TextStyle quiet{ ui::Weight::Regular, 19.0f, 24.0f };
-		ui::DrawLine(dl, quiet, ImVec2(x, r.Center().y), ui::col::Muted, ui::Ellipsize(quiet, Tr("(default)"), room).c_str());
+		ui::DrawLine(dl, quiet, ImVec2(x, r.Center().y), ui::col::Muted, ui::Ellipsize(quiet, Tr("(Default)"), room).c_str());
 	}
 	else
 		ui::DrawLine(dl, ui::type::Item, ImVec2(x, r.Center().y - 12.0f), ui::col::Text, name.c_str());
@@ -340,7 +350,9 @@ void AddOptions(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<Op
 	std::vector<YGNodeRef> cards;
 	cards.reserve(options.size());
 	for (size_t i = 0; i < options.size(); ++i)
-		cards.push_back(b.fl.Box(grid, cardW, 100.0f));
+		cards.push_back(b.fl.Box(grid, cardW, kOptionH));
+	b.options = cards;
+	b.optionRows = static_cast<int>((options.size() + 1) / 2);
 	b.draw.push_back([&b, cards, options, chosen, pick] {
 		for (size_t i = 0; i < options.size(); ++i)
 		{
@@ -439,7 +451,7 @@ void OneEuroPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vector<L
 	AddPaneTitle(b, pane, "One Euro", "(Recommended)", nullptr);
 	YGNodeRef note = AddNote(b, pane, 14.0f, ui::Icon::Info, ui::col::Link, kNoteFill, kNoteEdge);
 	AddParagraph(b, note, Tr("This filter decreases the shake of your trackers when you stand still. It adds almost no "
-		"delay when you move."), 0.0f);
+		"delay when you move. A stronger filter removes more shake."), 0.0f);
 
 	using namespace postprocessart;
 	const pp::Strength strength = CalCtx.postProcessing.oneEuro;
@@ -458,11 +470,10 @@ void SoftenJumpsPane(Build &b, YGNodeRef pane, float paneInnerW, const std::vect
 {
 	AddPaneTitle(b, pane, "Jumps", nullptr, nullptr);
 	YGNodeRef note = AddNote(b, pane, 14.0f, ui::Icon::Info, ui::col::Link, kNoteFill, kNoteEdge);
-	AddParagraph(b, note, Tr("SteamVR corrects the position of a tracker many times each second. A large correction "
-		"is a jump."), 0.0f);
+	AddParagraph(b, note, Tr("A tracker can jump when SteamVR corrects its position."), 0.0f);
 	AddParagraph(b, note, Tr("\"Soften\" moves the tracker to its new position in a tenth of a second."), 8.0f);
-	AddParagraph(b, note, Tr("\"Hide\" moves the tracker slowly. The tracker can be some centimeters from its position "
-		"for a second or two."), 8.0f);
+	AddParagraph(b, note, Tr("\"Hide\" moves the tracker slowly, so you do not see the jump. For a second or two, the tracker "
+		"can be up to 15 cm from its correct position."), 8.0f);
 
 	using namespace postprocessart;
 	const bool on = CalCtx.postProcessing.softenJumps;
@@ -543,23 +554,36 @@ void ClassicRow(const Listed &entry, const FlexRect &r)
 
 void ClassicPane(Build &b, YGNodeRef pane, const std::vector<Listed> &listed, bool paused)
 {
-	AddPaneTitle(b, pane, "Classic", nullptr, "Local");
+	// The filter's own switch, at the end of its title: off, "Classic" takes
+	// nothing off and every device keeps its value.
+	YGNodeRef title = AddPaneTitle(b, pane, "Classic", nullptr, "Legacy");
+	b.draw.push_back([&b, title] {
+		const FlexRect r = b.fl.Rect(title);
+		bool on = pp::ClassicOn(CalCtx.postProcessing);
+		if (ui::ToggleSwitch("##classicenabled", on, ImVec2(r.max.x - ui::kSwitchW, r.Center().y - ui::kSwitchH * 0.5f)))
+			EditSettings([on](pp::Settings &s) { s.classicEnabled = on; });
+	});
 	if (paused)
 	{
 		// The add-on's own name, as it calls itself.
 		YGNodeRef alert = AddNote(b, pane, 14.0f, ui::Icon::Warn, ui::col::Caution, kNoteFill, kNoteEdge);
-		AddParagraph(b, alert, Tr("*Paused.* \"OpenVR-SmoothTracking\" is running."), 0.0f, ui::Weight::SemiBold,
+		AddParagraph(b, alert, Tr("*Paused.* \"OpenVR-SmoothTracking\" is running and does the same work."), 0.0f, ui::Weight::SemiBold,
 			ui::col::Caution);
 	}
-	else
-	{
-		YGNodeRef note = AddNote(b, pane, 14.0f, ui::Icon::Info, ui::col::Link, kNoteFill, kNoteEdge);
-		AddParagraph(b, note, Tr("This filter makes tracking very fluid, but it adds more delay. It can cause motion "
-			"sickness if you use it on the HMD."), 0.0f);
-	}
-	YGNodeRef local = AddNote(b, pane, 10.0f, ui::Icon::Info, ui::col::Caution, kCautionFill, kCautionEdge);
-	AddParagraph(b, local, Tr("This filter decreases SteamVR's *local* motion prediction. Other players do not see any "
-		"difference."), 0.0f);
+	// The first note under the title keeps the title's distance.
+	YGNodeRef local = AddNote(b, pane, paused ? 10.0f : 14.0f, ui::Icon::Info, ui::col::Caution, kCautionFill, kCautionEdge);
+	// What the filter does: it takes prediction off in SteamVR on this computer,
+	// so it changes this player's own view and feel.
+	AddParagraph(b, local, Tr("This filter decreases SteamVR's *local* motion prediction."), 0.0f);
+	// The owner's own wording, kept as written.
+	AddParagraph(b, local, Tr("Lowering motion prediction proportionally increases perceived input lag and makes your own "
+		"tracking look smoother to yourself. Other players do not see any difference. Motion prediction exists solely "
+		"to make movements feel more responsive."), 8.0f);
+	// Why "One Euro" is the recommended one: it takes the shake off the pose,
+	// where this filter only has SteamVR predict less from it.
+	AddParagraph(b, local, Tr("Prediction may amplify unfiltered jitter and bad tracking, which other filters try to fix "
+		"at the source. *This filter is not recommended*; \"One Euro\" provides much cleaner tracking with minimal "
+		"delay."), 8.0f);
 	AddParagraph(b, local, Tr("\"OpenVR-SmoothTracking\" operates in the same way."), 8.0f);
 
 	if (listed.empty())
@@ -586,6 +610,22 @@ void ClassicPane(Build &b, YGNodeRef pane, const std::vector<Listed> &listed, bo
 		const FlexRect r = b.fl.Rect(card);
 		ui::FillRounded(b.dl, r.min, r.max, kNoteFill, 16.0f);
 		ui::InnerEdge(b.dl, r.min, r.max, kNoteEdge, 16.0f);
+		// With the filter's switch off the values stay and take no input, under
+		// a veil of the pane's own colour, as the page does with its switch off.
+		const bool off = !pp::ClassicOn(CalCtx.postProcessing);
+		struct Veil
+		{
+			ImDrawList *dl;
+			FlexRect r;
+			bool off;
+			Veil(ImDrawList *dl, const FlexRect &r, bool off) : dl(dl), r(r), off(off) { ImGui::BeginDisabled(off); }
+			~Veil()
+			{
+				ImGui::EndDisabled();
+				if (off)
+					dl->AddRectFilled(r.min, r.max, ui::Rgba(43, 46, 52, 0.62f), 16.0f);
+			}
+		} veil(b.dl, r, off);
 		if (r.H() >= padY * 2.0f + rowsH - 0.5f)
 		{
 			for (size_t i = 0; i < listed.size(); ++i)
@@ -613,6 +653,13 @@ void ClassicPane(Build &b, YGNodeRef pane, const std::vector<Listed> &listed, bo
 		}
 		ImGui::SetCursorScreenPos(base);
 		ImGui::Dummy(ImVec2(1.0f, rowsH));
+		// The rows are on the child's own layer: the veil goes there, over them.
+		if (off)
+		{
+			ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(r.min.x, r.min.y + padY), ImVec2(r.max.x, r.max.y - padY),
+				ui::Rgba(43, 46, 52, 0.62f));
+			veil.off = false;
+		}
 		ImGui::EndChild();
 	});
 }
@@ -664,7 +711,7 @@ float BuildPostProcessingPage(const VRState &state, ImVec2 origin, float width)
 	// OpenVR-SmoothTracking takes the prediction down and the driver cannot get
 	// behind it: "Classic" waits.
 	const bool paused = CalCtx.classicPaused;
-	const bool classicOn = pp::ClassicOn(settings, DevicesOf(listed));
+	const bool classicOn = pp::ClassicOn(settings);
 
 	YGNodeRef root = b.fl.Root();
 	YGNodeStyleSetFlexDirection(root, YGFlexDirectionColumn);
@@ -755,21 +802,31 @@ float BuildPostProcessingPage(const VRState &state, ImVec2 origin, float width)
 	case FilterPane::SoftenJumps: SoftenJumpsPane(b, pane, paneInnerW, listed); break;
 	}
 	b.fl.Compute(origin, width, YGUndefined);
-	if (b.list)
 	{
 		// What the window has under the page's top, less the space the page
-		// keeps free at its end (BuildPage). A list too long for it is cut to
-		// what is there, so the page stays in the window and the list scrolls.
+		// keeps free at its end (BuildPage). A pane too long for it gives what
+		// it can, so the page stays in the window: "Jumps" has three paragraphs
+		// and two rows of choices, and a translation can add a line.
 		const float room = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f - (origin.y + ImGui::GetScrollY());
 		float over = YGNodeLayoutGetHeight(root) - room;
 		if (over > 0.0f)
 		{
-			// The pane first gives up half of the space under the list: a list
-			// that is only a little too long then stays whole.
+			// The pane first gives up half of the space at its end: a pane that
+			// is only a little too long then keeps everything else as it is.
 			const float given = (std::min)(std::ceil(over), 12.0f);
 			YGNodeStyleSetPadding(pane, YGEdgeBottom, 24.0f - given);
 			over -= given;
-			if (over > 0.0f)
+			// Then the choices get lower, every row by the same amount.
+			if (over > 0.0f && b.optionRows > 0)
+			{
+				const float optionRows = static_cast<float>(b.optionRows);
+				const float each = (std::min)(std::ceil(over / optionRows), kOptionH - kOptionLeast);
+				for (YGNodeRef card : b.options)
+					YGNodeStyleSetHeight(card, kOptionH - each);
+				over -= each * optionRows;
+			}
+			// Then a list is cut to what is there, and scrolls in its card.
+			if (over > 0.0f && b.list)
 				YGNodeStyleSetHeight(b.list, (std::max)(b.listLeast, std::floor(YGNodeLayoutGetHeight(b.list) - over)));
 			b.fl.Compute(origin, width, YGUndefined);
 		}

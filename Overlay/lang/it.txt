@@ -1430,10 +1430,8 @@ en: On
 it: Acceso
 en: Paused
 it: In pausa
-en: (default)
-it: (default)
-en: Local
-it: Locale
+en: (Default)
+it: (Default)
 en: Devices
 it: Dispositivi
 en: Change
@@ -1442,20 +1440,20 @@ en: No devices
 it: Nessun dispositivo
 en: %d devices
 it: {0} dispositivi
-en: HMD
-it: HMD
-en: This filter decreases the shake of your trackers when you stand still. It adds almost no delay when you move.
-it: Questo filtro riduce il tremolio dei tracker quando stai fermo. Quando ti muovi non aggiunge quasi alcun ritardo.
-en: SteamVR corrects the position of a tracker many times each second. A large correction is a jump.
-it: SteamVR corregge la posizione di un tracker molte volte al secondo. Una correzione grande è un salto.
-en: This filter makes tracking very fluid, but it adds more delay. It can cause motion sickness if you use it on the HMD.
-it: Questo filtro rende il tracciamento molto fluido, ma aggiunge più ritardo. Se lo usi sull'HMD può causare nausea.
-en: This filter decreases SteamVR's *local* motion prediction. Other players do not see any difference.
-it: Questo filtro riduce la previsione del movimento *locale* di SteamVR. Gli altri giocatori non vedono alcuna differenza.
+en: This filter decreases the shake of your trackers when you stand still. It adds almost no delay when you move. A stronger filter removes more shake.
+it: Questo filtro riduce il tremolio dei tracker quando stai fermo. Quando ti muovi non aggiunge quasi alcun ritardo. Un filtro più forte rimuove più tremolio.
+en: A tracker can jump when SteamVR corrects its position.
+it: Un tracker può fare un salto quando SteamVR ne corregge la posizione.
+en: This filter decreases SteamVR's *local* motion prediction.
+it: Questo filtro riduce la previsione del movimento *locale* di SteamVR.
+en: Lowering motion prediction proportionally increases perceived input lag and makes your own tracking look smoother to yourself. Other players do not see any difference. Motion prediction exists solely to make movements feel more responsive.
+it: Ridurre la previsione del movimento aumenta in proporzione il ritardo di input percepito e rende il tuo tracciamento più fluido ai tuoi occhi. Gli altri giocatori non vedono alcuna differenza. La previsione del movimento esiste solo per rendere i movimenti più reattivi.
+en: Prediction may amplify unfiltered jitter and bad tracking, which other filters try to fix at the source. *This filter is not recommended*; "One Euro" provides much cleaner tracking with minimal delay.
+it: La previsione può amplificare il jitter non filtrato e il tracciamento scadente, che gli altri filtri cercano di correggere all'origine. *Questo filtro non è consigliato*; "One Euro" offre un tracciamento molto più pulito con un ritardo minimo.
 en: "OpenVR-SmoothTracking" operates in the same way.
 it: "OpenVR-SmoothTracking" funziona allo stesso modo.
-en: *Paused.* "OpenVR-SmoothTracking" is running.
-it: *In pausa.* "OpenVR-SmoothTracking" è in esecuzione.
+en: *Paused.* "OpenVR-SmoothTracking" is running and does the same work.
+it: *In pausa.* "OpenVR-SmoothTracking" è in esecuzione e fa lo stesso lavoro.
 en: While this switch is on, other post-processing add-ons have no effect on the devices that Nova Calibrator filters.
 it: Mentre questo interruttore è attivo, gli altri componenti aggiuntivi di post-elaborazione non hanno effetto sui dispositivi che Nova Calibrator filtra.
 en: While this switch is on, other post-processing add-ons, such as "OpenVR-SmoothTracking", have no effect on the devices that Nova Calibrator filters.
@@ -1484,8 +1482,8 @@ en: Tracking was limited %u times. The last time was %.0f min ago.
 it: Il tracciamento è stato limitato {0} volte. L'ultima volta {1} min fa.
 en: "Soften" moves the tracker to its new position in a tenth of a second.
 it: "Attenua" sposta il tracker nella nuova posizione in un decimo di secondo.
-en: "Hide" moves the tracker slowly. The tracker can be some centimeters from its position for a second or two.
-it: "Nascondi" sposta il tracker lentamente. Il tracker può trovarsi ad alcuni centimetri dalla sua posizione per uno o due secondi.
+en: "Hide" moves the tracker slowly, so you do not see the jump. For a second or two, the tracker can be up to 15 cm from its correct position.
+it: "Nascondi" sposta il tracker lentamente, così il salto non si vede. Per uno o due secondi il tracker può trovarsi fino a 15 cm dalla posizione corretta.
 en: Compare tracking
 it: Confronta il tracciamento
 en: Stop capture

@@ -483,6 +483,7 @@ void SetupPreviewState()
 	case PreviewScenario::PostProcessingDevices:
 	case PreviewScenario::PostProcessingPaused:
 	case PreviewScenario::PostProcessingAddOn:
+	case PreviewScenario::PostProcessingClassicOff:
 	{
 		// The page as the design draws it: the body trackers named and
 		// filtered, the controllers not.
@@ -492,10 +493,14 @@ void SetupPreviewState()
 		CalCtx.postProcessing.enabled = g_uiPreviewScenario != PreviewScenario::PostProcessingOff;
 		const bool classic = g_uiPreviewScenario == PreviewScenario::PostProcessingClassic ||
 			g_uiPreviewScenario == PreviewScenario::PostProcessingPaused ||
-			g_uiPreviewScenario == PreviewScenario::PostProcessingAddOn;
+			g_uiPreviewScenario == PreviewScenario::PostProcessingAddOn ||
+			g_uiPreviewScenario == PreviewScenario::PostProcessingClassicOff;
 		if (classic)
 		{
+			// "Classic" with its values, and its own switch on in every state
+			// but the one that shows it off.
 			g_filterPane = FilterPane::Classic;
+			CalCtx.postProcessing.classicEnabled = g_uiPreviewScenario != PreviewScenario::PostProcessingClassicOff;
 			CalCtx.postProcessing.oneEuro = questcal::postprocess::Strength::Off;
 			for (int i = 1; i <= 4; ++i)
 				questcal::postprocess::SetClassicPercent(CalCtx.postProcessing, FormatString("LHR-77E5A2%02X", 0x11 + i), 50);

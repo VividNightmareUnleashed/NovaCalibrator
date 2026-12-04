@@ -62,7 +62,7 @@ void DeviceScenarios(Check check)
 			!Filtered(settings, room[0]) && !Filtered(settings, room[1]) && !Filtered(settings, room[6]) &&
 			TakesOneEuro(DeviceKind::Headset) && !TakesJumps(DeviceKind::Headset) &&
 			!TakesOneEuro(DeviceKind::HeadsetTracker) && !TakesJumps(DeviceKind::HeadsetTracker) &&
-			classic == 6 && !ClassicOn(settings, room), detail);
+			classic == 6 && !ClassicOn(settings), detail);
 
 	// The player's choices win over the defaults, for the devices that can
 	// take them. The headset takes "One Euro" and never "Jumps", and the
@@ -87,7 +87,7 @@ void DeviceScenarios(Check check)
 			!JumpsFiltered(settings, room[0]) && ClassicPercent(settings, room[0]) == 20 &&
 			ClassicPercent(settings, room[3]) == 45 && ClassicPercent(settings, room[1]) == 0 &&
 			ClassicPercent(settings, room[4]) == 5 && ClassicPercent(settings, room[5]) == 100 &&
-			ClassicOn(settings, room) && SetClassicPercent(settings, "LHR-LEFT", 0) && settings.classic.count("LHR-LEFT") == 0,
+			!ClassicOn(settings) && SetClassicPercent(settings, "LHR-LEFT", 0) && settings.classic.count("LHR-LEFT") == 0,
 		detail);
 
 	// A full record takes no new device, and still changes one it has.
@@ -116,6 +116,7 @@ void PlanScenarios(Check check)
 	SetClassicPercent(settings, "LHR-FOOT", 50);
 	SetClassicPercent(settings, "LHR-MOUNT", 80);
 	SetClassicPercent(settings, "LHR-BEYOND", 80);
+	settings.classicEnabled = true;
 
 	// Nothing while the switch is off or the module is not installed.
 	const DriverPlan off = PlanFor(settings, room, true, false);
@@ -277,6 +278,7 @@ void RecordScenarios(Check check)
 	SetFiltered(record.postProcessing, "LHR-LEFT", true);
 	SetFiltered(record.postProcessing, "LHR-HIP", false);
 	SetClassicPercent(record.postProcessing, "HMD-1", 35);
+	record.postProcessing.classicEnabled = true;
 	const std::string text = Written(record);
 	questcal::SettingsRecord reread;
 	std::istringstream in(text);
@@ -292,6 +294,31 @@ void RecordScenarios(Check check)
 		plain.find("post_processing") == std::string::npos && text.find("post_processing") != std::string::npos &&
 			reread.postProcessing == record.postProcessing && Written(reread) == text && older.postProcessing == Settings(),
 		detail);
+
+	// "Classic" has a switch of its own, which keeps the values. A record from
+	// before the switch has values and no key: "Classic" was on then, and
+	// stays on. A record with the key follows it.
+	{
+		const std::vector<Device> room = Room();
+		questcal::SettingsRecord noKey, keyOff, noValues;
+		std::istringstream noKeyIn("{\"ui_advanced\":true,\"post_processing\":{\"enabled\":true,\"classic\":{\"LHR-FOOT\":50}}}");
+		questcal::ParseSettings(noKey, noKeyIn);
+		std::istringstream keyOffIn("{\"ui_advanced\":true,\"post_processing\":{\"enabled\":true,\"classic_enabled\":false,"
+			"\"classic\":{\"LHR-FOOT\":50}}}");
+		questcal::ParseSettings(keyOff, keyOffIn);
+		std::istringstream noValuesIn("{\"ui_advanced\":true,\"post_processing\":{\"enabled\":true}}");
+		questcal::ParseSettings(noValues, noValuesIn);
+		const DriverPlan noKeyPlan = PlanFor(noKey.postProcessing, room, true, false);
+		const DriverPlan keyOffPlan = PlanFor(keyOff.postProcessing, room, true, false);
+		snprintf(detail, sizeof detail, "older record: on %d, cut %.2f; switch off: on %d, value %d, cut %.2f, same mask %d; "
+			"no values: on %d", ClassicOn(noKey.postProcessing), noKeyPlan.predictionCut[3], ClassicOn(keyOff.postProcessing),
+			ClassicPercent(keyOff.postProcessing, room[3]), keyOffPlan.predictionCut[3], keyOffPlan.filterMask == noKeyPlan.filterMask,
+			ClassicOn(noValues.postProcessing));
+		check("post processing: \"Classic\" has its own switch, which keeps the values, and an older record with values has it on",
+			ClassicOn(noKey.postProcessing) && noKeyPlan.predictionCut[3] == 0.5 && !ClassicOn(keyOff.postProcessing) &&
+				ClassicPercent(keyOff.postProcessing, room[3]) == 50 && keyOffPlan.predictionCut[3] == 0.0 &&
+				keyOffPlan.filterMask == noKeyPlan.filterMask && !ClassicOn(noValues.postProcessing), detail);
+	}
 
 	// A strength this build does not know is dropped and a device entry it
 	// cannot use is skipped; the rest of the record loads.

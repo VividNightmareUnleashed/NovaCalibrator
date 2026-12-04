@@ -58,6 +58,9 @@ struct Settings
 	// never on the headset: TakesJumps). Only the player's own choices: a
 	// device with no entry follows DefaultFiltered.
 	std::map<std::string, bool> filtered;
+	// "Classic" has a switch of its own: off, it takes nothing off and keeps
+	// every device's value.
+	bool classicEnabled = false;
 	// "Classic": the percent taken off a device's velocities, by serial. Only
 	// values above 0.
 	std::map<std::string, int> classic;
@@ -65,7 +68,7 @@ struct Settings
 	bool operator==(const Settings &other) const
 	{
 		return enabled == other.enabled && oneEuro == other.oneEuro && softenJumps == other.softenJumps &&
-			hideJumps == other.hideJumps &&
+			hideJumps == other.hideJumps && classicEnabled == other.classicEnabled &&
 			filtered == other.filtered && classic == other.classic;
 	}
 	bool operator!=(const Settings &other) const { return !(*this == other); }
@@ -169,13 +172,12 @@ inline int ClassicPercent(const Settings &settings, const Device &device)
 	return value != settings.classic.end() ? ClampClassicPercent(value->second) : 0;
 }
 
-// "Classic" is on when it takes anything off a device that is here.
-inline bool ClassicOn(const Settings &settings, const std::vector<Device> &devices)
+// "Classic" is on when its switch is. A record from before the switch has
+// none: there "Classic" was on when a device had a value, and stays so
+// (ParsePostProcessing).
+inline bool ClassicOn(const Settings &settings)
 {
-	for (const Device &device : devices)
-		if (ClassicPercent(settings, device) > 0)
-			return true;
-	return false;
+	return settings.classicEnabled;
 }
 
 // Records the player's choice for a device; false when the record is full
@@ -279,7 +281,7 @@ inline DriverPlan PlanFor(const Settings &settings, const std::vector<Device> &d
 			device.id != vr::k_unTrackedDeviceIndex_Hmd;
 		if (((smooth && Filtered(settings, device)) || (jumps && JumpsFiltered(settings, device))) && !jumpsRefused)
 			plan.filterMask |= uint64_t{ 1 } << device.id;
-		if (!classicPaused)
+		if (ClassicOn(settings) && !classicPaused)
 			plan.predictionCut[device.id] = ClassicPercent(settings, device) / 100.0;
 	}
 	return plan;

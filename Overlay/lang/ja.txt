@@ -1426,10 +1426,8 @@ en: On
 ja: オン
 en: Paused
 ja: 一時停止中
-en: (default)
+en: (Default)
 ja: (デフォルト)
-en: Local
-ja: ローカル
 en: Devices
 ja: デバイス
 en: Change
@@ -1438,20 +1436,20 @@ en: No devices
 ja: デバイスなし
 en: %d devices
 ja: デバイス {0} 台
-en: HMD
-ja: HMD
-en: This filter decreases the shake of your trackers when you stand still. It adds almost no delay when you move.
-ja: このフィルターは、じっと立っているときのトラッカーの揺れを減らします。動いたときの遅延はほとんど増えません。
-en: SteamVR corrects the position of a tracker many times each second. A large correction is a jump.
-ja: SteamVR は、トラッカーの位置を毎秒何度も補正します。大きな補正はジャンプになります。
-en: This filter makes tracking very fluid, but it adds more delay. It can cause motion sickness if you use it on the HMD.
-ja: このフィルターはトラッキングをとてもなめらかにしますが、遅延が増えます。HMD に使うと VR 酔いの原因になる場合があります。
-en: This filter decreases SteamVR's *local* motion prediction. Other players do not see any difference.
-ja: このフィルターは、SteamVR の*ローカル*の動き予測を弱めます。他のプレイヤーから見た動きは変わりません。
+en: This filter decreases the shake of your trackers when you stand still. It adds almost no delay when you move. A stronger filter removes more shake.
+ja: このフィルターは、じっと立っているときのトラッカーの揺れを減らします。動いたときの遅延はほとんど増えません。フィルターが強いほど、揺れが減ります。
+en: A tracker can jump when SteamVR corrects its position.
+ja: SteamVR がトラッカーの位置を補正すると、トラッカーがジャンプすることがあります。
+en: This filter decreases SteamVR's *local* motion prediction.
+ja: このフィルターは、SteamVR の*ローカル*の動き予測を弱めます。
+en: Lowering motion prediction proportionally increases perceived input lag and makes your own tracking look smoother to yourself. Other players do not see any difference. Motion prediction exists solely to make movements feel more responsive.
+ja: 動き予測を弱めると、それに比例して体感の入力遅延が増え、自分のトラッキングは自分にはなめらかに見えます。他のプレイヤーから見た動きは変わりません。動き予測は、動きの反応をよく感じさせるためだけにあります。
+en: Prediction may amplify unfiltered jitter and bad tracking, which other filters try to fix at the source. *This filter is not recommended*; "One Euro" provides much cleaner tracking with minimal delay.
+ja: 予測は、フィルターをかけていないジッターや不安定なトラッキングを増幅することがあります。他のフィルターは、それらを原因から直そうとします。*このフィルターはおすすめしません*。「One Euro」のほうが、最小限の遅延で、はるかにきれいなトラッキングになります。
 en: "OpenVR-SmoothTracking" operates in the same way.
 ja: 「OpenVR-SmoothTracking」も同じ仕組みで動作します。
-en: *Paused.* "OpenVR-SmoothTracking" is running.
-ja: *一時停止中。*「OpenVR-SmoothTracking」が動作しています。
+en: *Paused.* "OpenVR-SmoothTracking" is running and does the same work.
+ja: *一時停止中。*「OpenVR-SmoothTracking」が動作中で、同じ処理を行っています。
 en: While this switch is on, other post-processing add-ons have no effect on the devices that Nova Calibrator filters.
 ja: このスイッチがオンの間、Nova Calibrator がフィルターをかけるデバイスには、ほかのポストプロセス用アドオンは効果がありません。
 en: While this switch is on, other post-processing add-ons, such as "OpenVR-SmoothTracking", have no effect on the devices that Nova Calibrator filters.
@@ -1480,8 +1478,8 @@ en: Tracking was limited %u times. The last time was %.0f min ago.
 ja: {0} 回制限されました。最後は {1} 分前です。
 en: "Soften" moves the tracker to its new position in a tenth of a second.
 ja: 「やわらげる」は、トラッカーを 0.1 秒で新しい位置へ動かします。
-en: "Hide" moves the tracker slowly. The tracker can be some centimeters from its position for a second or two.
-ja: 「隠す」は、トラッカーをゆっくり動かします。トラッカーは、1～2 秒の間、本来の位置から数センチ離れることがあります。
+en: "Hide" moves the tracker slowly, so you do not see the jump. For a second or two, the tracker can be up to 15 cm from its correct position.
+ja: 「隠す」は、ジャンプが見えないように、トラッカーをゆっくり動かします。トラッカーは、1～2 秒の間、正しい位置から最大 15 cm 離れることがあります。
 en: Compare tracking
 ja: トラッキングを比較
 en: Stop capture
