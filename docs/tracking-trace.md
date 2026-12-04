@@ -1,7 +1,7 @@
 # Tracking comparison
 
 In Motion Recorder, choose **Compare tracking** and move as usual for 30
-seconds. **Stop capture** ends it early. **Open recording folder** opens the
+seconds. **Stop comparison** ends it early. **Open recording folder** opens the
 folder containing the new `Tracking-stages-*.novatrace`. All three
 observations share this one file and the machine's performance-counter clock.
 The folder keeps the five newest captures: a capture that starts removes the

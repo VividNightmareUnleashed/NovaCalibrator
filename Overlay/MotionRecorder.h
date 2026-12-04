@@ -23,7 +23,7 @@ namespace questcal::motionrecorder
 // The sizes a player picks the cap from, and the one picked until they do.
 constexpr uint64_t CapChoicesBytes[] = { 1ull << 30, 5ull << 30, 20ull << 30 };
 constexpr int CapChoiceCount = 3;
-constexpr int DefaultCapChoice = 1;
+constexpr int DefaultCapChoice = 0;
 
 // "Automatic" saves a clip around each tracking problem and nothing between
 // them; "Full" saves every sample. The player picks before a recording

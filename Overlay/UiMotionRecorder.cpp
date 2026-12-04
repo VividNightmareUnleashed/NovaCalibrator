@@ -544,7 +544,7 @@ void BuildDialog()
 		return;
 	}
 	const int pressed = Panel(560.0f, ui::Icon::Trash, ui::col::DangerInk, ui::col::AlertTint, text::DeleteTitle, nullptr,
-		{ text::DeleteLine }, text::KeepButton, ui::Btn::Primary, text::DeleteRecording, ui::Btn::Danger, ui::Icon::Trash);
+		{ text::DeleteLine }, text::CancelButton, ui::Btn::Primary, text::DeleteRecording, ui::Btn::Danger, ui::Icon::Trash);
 	if (pressed == 1 || EscapePressed())
 		CloseDialog();
 	else if (pressed == 2)
@@ -733,15 +733,13 @@ float BuildMotionRecorderPage(const VRState &, ImVec2 origin, float width)
 		return out;
 	};
 	const std::string recordTitle = Tr(text::RowTitle);
-	// While it runs: how long, and for a full recording its size. Before: what a
-	// recording is, and what the mode picked beside the button saves.
+	// While it runs: how long, and for a full recording its size. Before a
+	// recording the row has no line.
 	const std::string recordLine = clips
 		? std::string(Tr(FormatString(text::OnForPattern, static_cast<int>(status.onSeconds / 60.0))))
 		: live ? std::string(Tr(FormatString(text::StatusPattern, static_cast<int>(status.seconds / 60.0),
 			static_cast<double>(status.bytes) / static_cast<double>(1ull << 30))))
-		: std::string(Tr(!status.fileExists ? text::LineFirst
-			: !g_uiPreviewMode && !BeginsNewRecording() ? text::LineContinues : text::LineReplaces)) + " " +
-			Tr(status.mode == Mode::Automatic ? text::AutomaticLine : text::FullLine);
+		: std::string();
 	const char *recordButton = live ? text::StopButton : text::StartButton;
 	const float badgeW = ui::BadgeWidth(text::PrivacyLabel);
 	// The mode beside the button that starts and stops.
@@ -770,8 +768,11 @@ float BuildMotionRecorderPage(const VRState &, ImVec2 origin, float width)
 		record.control = fl.Box(top, controlW, 46.0f);
 		if (badgeBelow)
 			badgeLine = fl.Box(record.row, badgeW, 26.0f);
-		record.line = ui::TextNode(fl, record.row, ui::type::Footnote, recordLine);
-		YGNodeStyleSetMargin(record.line, YGEdgeTop, 6.0f);
+		if (!recordLine.empty())
+		{
+			record.line = ui::TextNode(fl, record.row, ui::type::Footnote, recordLine);
+			YGNodeStyleSetMargin(record.line, YGEdgeTop, 6.0f);
+		}
 	}
 	static const char *const sizes[] = { "1 GB", "5 GB", "20 GB" };
 	static_assert(CapChoiceCount == 3 && CapChoicesBytes[0] == 1ull << 30 && CapChoicesBytes[1] == 5ull << 30 &&
@@ -780,6 +781,21 @@ float BuildMotionRecorderPage(const VRState &, ImVec2 origin, float width)
 		ui::PillSegmentedWidth(sizes, CapChoiceCount, 16.0f, 72.0f, false), 42.0f, 0.0f);
 	YGNodeRef links = fl.Box(controls, contentW, 50.0f);
 	fl.Compute(origin, width, YGUndefined);
+	if (viewBox)
+	{
+		// What the window has under the page's top, less the space the page
+		// keeps free at its end (BuildPage). A long language makes the card of
+		// controls taller: the view gives that height, down to the least that
+		// still shows a person, so the page stays in the window.
+		constexpr float ViewLeast = 200.0f;
+		const float room = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - 30.0f - (origin.y + ImGui::GetScrollY());
+		const float over = YGNodeLayoutGetHeight(root) - room;
+		if (over > 0.0f)
+		{
+			YGNodeStyleSetHeight(viewBox, (std::max)(ViewLeast, YGNodeLayoutGetHeight(viewBox) - std::ceil(over)));
+			fl.Compute(origin, width, YGUndefined);
+		}
+	}
 
 	// ---- Drawing ----
 	const FlexRect t = fl.Rect(title);
@@ -977,10 +993,14 @@ float BuildMotionRecorderPage(const VRState &, ImVec2 origin, float width)
 	ui::Card(dl, controlsR.min, controlsR.max);
 	const auto drawRow = [&](const ControlRow &row, ImU32 lineInk)
 	{
-		const FlexRect titleR = fl.Rect(row.title), lineR = fl.Rect(row.line);
+		const FlexRect titleR = fl.Rect(row.title);
 		ui::DrawLine(dl, ui::TextStyle{ ui::type::RowTitle.weight, ui::type::RowTitle.size, 26.0f }, titleR.min, ui::col::Text,
 			row.titleText.c_str());
-		ui::DrawText(dl, ui::type::Footnote, lineR.min, lineR.W() + 1.0f, lineInk, row.lineText.c_str());
+		if (row.line)
+		{
+			const FlexRect lineR = fl.Rect(row.line);
+			ui::DrawText(dl, ui::type::Footnote, lineR.min, lineR.W() + 1.0f, lineInk, row.lineText.c_str());
+		}
 		const FlexRect rowR = fl.Rect(row.row);
 		ui::Hairline(dl, rowR.min.x + 20.0f, rowR.max.x, rowR.max.y);
 	};

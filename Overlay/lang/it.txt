@@ -1249,12 +1249,6 @@ en: Record motion
 it: Registra il movimento
 en: Privacy risk
 it: Rischio per la privacy
-en: A recording shows how your body moves. Nova Calibrator records only after you start a recording.
-it: Una registrazione mostra come si muove il tuo corpo. Nova Calibrator registra solo dopo l'avvio di una registrazione.
-en: A recording shows how your body moves. The recording continues in the same file.
-it: Una registrazione mostra come si muove il tuo corpo. La registrazione continua nello stesso file.
-en: A recording shows how your body moves. A new recording replaces this one.
-it: Una registrazione mostra come si muove il tuo corpo. Una nuova registrazione sostituisce questa.
 en: The recording is %d min long. It uses %.2f GB.
 it: Registrazione: {0} min, {1} GB
 en: Start recording
@@ -1263,22 +1257,8 @@ en: Stop recording
 it: Interrompi registrazione
 en: Motion recording is on
 it: Registrazione del movimento attiva
-en: A recording shows how your body moves, almost as a motion capture does.
-it: Una registrazione mostra come si muove il tuo corpo, quasi come una motion capture.
-en: Record only when you accept that another person can see your movements.
-it: Registra solo se accetti che un'altra persona possa vedere i tuoi movimenti.
-en: A recording is the most useful data for a problem report.
-it: Una registrazione è il dato più utile per segnalare un problema.
-en: You can stop and start the recording at any time.
-it: Puoi interrompere e riavviare la registrazione in qualsiasi momento.
-en: Nova Calibrator records only after you start a recording and until you stop it.
-it: Nova Calibrator registra solo dall'avvio di una registrazione fino a quando la interrompi.
-en: A recording does not change the diagnostics file.
-it: Una registrazione non modifica il file di diagnostica.
-en: A recording stays on your computer until you send it.
-it: Una registrazione resta sul tuo computer finché non la invii.
-en: A new recording replaces the previous recording. To keep the previous recording, copy the file first.
-it: Una nuova registrazione sostituisce la precedente. Per conservare la precedente, copia prima il file.
+en: Recording motion is very useful for debug purposes, but be aware this is akin to motion capture; all of your movements are saved exactly and can be played back.
+it: Registrare il movimento è molto utile per il debug, ma tieni presente che è simile a una motion capture: tutti i tuoi movimenti vengono salvati con precisione e possono essere riprodotti.
 en: Maximum recording size
 it: Dimensione massima della registrazione
 en: One hour of recording can use 0.3 GB. When the file has this size, Nova Calibrator deletes the oldest part of the recording.
@@ -1289,10 +1269,8 @@ en: Delete recording
 it: Elimina registrazione
 en: Delete the recording?
 it: Eliminare la registrazione?
-en: Nova Calibrator deletes the recording file from this computer. You cannot get the file back.
-it: Nova Calibrator elimina il file di registrazione da questo computer. Non è possibile recuperarlo.
-en: Keep recording
-it: Conserva registrazione
+en: Nova Calibrator moves the recording file to the Recycle Bin.
+it: Nova Calibrator sposta il file di registrazione nel Cestino.
 en: Recorded %s
 it: Registrata il {0}
 en: Drag to turn the view
@@ -1319,12 +1297,12 @@ en: Start a recording. Then you can play it here.
 it: Avvia una registrazione. Poi potrai riprodurla qui.
 en: Nova Calibrator cannot read the recording
 it: Impossibile leggere la registrazione
-en: The recording file is not correct. Delete the recording or start a new recording.
-it: Il file di registrazione non è corretto. Elimina la registrazione o avviane una nuova.
-en: The recording has no data.
-it: La registrazione non contiene dati.
-en: The recorder stopped before it closed the file. The end of the recording can be missing.
-it: Il registratore si è fermato prima di chiudere il file. La fine della registrazione può mancare.
+en: The recording file is damaged. Delete the recording or start a new recording.
+it: Il file di registrazione è danneggiato. Elimina la registrazione o avviane una nuova.
+en: The last recording is empty. Start a new recording.
+it: L'ultima registrazione è vuota. Avvia una nuova registrazione.
+en: Nova Calibrator stopped during this recording. The end of the recording can be missing.
+it: Nova Calibrator si è arrestato durante questa registrazione. La fine della registrazione può mancare.
 en: Left hand
 it: Mano sinistra
 en: Right hand
@@ -1357,38 +1335,36 @@ en: Nova Calibrator saved the recording to %s
 it: Registrazione salvata in {0}
 en: Nova Calibrator could not create the recording file in %s.
 it: Impossibile creare il file di registrazione in {0}.
-en: The recording stopped because the file reached its maximum size.
-it: La registrazione si è arrestata perché il file ha raggiunto la dimensione massima.
-en: The recording stopped because the disk is almost full.
-it: La registrazione si è arrestata perché il disco è quasi pieno.
+en: Nova Calibrator could not delete the oldest part of the recording. The recording stopped.
+it: Impossibile eliminare la parte più vecchia della registrazione. La registrazione si è arrestata.
+en: The recording stopped because the disk is almost full. Delete files from the disk to make space.
+it: La registrazione si è arrestata perché il disco è quasi pieno. Elimina dei file dal disco per liberare spazio.
 en: Nova Calibrator could not write to the recording file. The recording stopped.
 it: Impossibile scrivere nel file di registrazione. La registrazione si è arrestata.
 en: Nova Calibrator did not start the recording. The disk must have more than 4 GB of free space.
 it: Impossibile avviare la registrazione. Il disco deve avere più di 4 GB di spazio libero.
 en: Nova Calibrator did not save a recording because it received no data.
 it: Nessuna registrazione salvata, perché Nova Calibrator non ha ricevuto dati.
-en: Nova Calibrator deleted the recording.
-it: Registrazione eliminata.
+en: Nova Calibrator moved the recording to the Recycle Bin.
+it: Registrazione spostata nel Cestino.
 en: Nova Calibrator could not delete the recording file.
 it: Impossibile eliminare il file di registrazione.
-en: The recording is on for %d min.
+en: The recording started %d min ago.
 it: La registrazione è attiva da {0} min.
 en: Automatic
 it: Automatica
 en: Full
 it: Completa
-en: A clip starts when a tracking problem occurs. Between clips, nothing is saved.
-it: Una clip inizia quando si verifica un problema di tracciamento. Tra una clip e l'altra non viene salvato nulla.
-en: Nova Calibrator saves all motion until you stop the recording.
-it: Nova Calibrator salva tutti i movimenti finché non interrompi la registrazione.
+en: Nova Calibrator saves a clip when a tracking problem occurs. Each clip starts 30 seconds before the problem.
+it: Nova Calibrator salva una clip quando si verifica un problema di tracciamento. Ogni clip inizia 30 secondi prima del problema.
 en: Save the last 30 seconds
 it: Salva gli ultimi 30 secondi
 en: Event
 it: Evento
 en: You saved this clip.
 it: Hai salvato questa clip.
-en: The headset tracking space moved.
-it: Lo spazio di tracciamento del visore si è spostato.
+en: The headset playspace moved.
+it: Lo spazio di gioco del visore si è spostato.
 en: A base station moved.
 it: Una stazione base si è spostata.
 en: A device lost tracking.
@@ -1486,17 +1462,17 @@ en: "Hide" moves the tracker slowly, so you do not see the jump. For a second or
 it: "Nascondi" sposta il tracker lentamente, così il salto non si vede. Per uno o due secondi il tracker può trovarsi fino a 15 cm dalla posizione corretta.
 en: Compare tracking
 it: Confronta il tracciamento
-en: Stop capture
-it: Ferma acquisizione
-en: A capture records 30 seconds of body motion from the driver, Nova Calibrator, and SteamVR in one file.
-it: Un'acquisizione registra in un solo file 30 secondi di movimenti del corpo dal driver, da Nova Calibrator e da SteamVR.
-en: The capture is active. It stops after 30 seconds.
-it: L'acquisizione è attiva. Si ferma dopo 30 secondi.
+en: Stop comparison
+it: Ferma confronto
+en: A comparison records 30 seconds of body motion from the driver, Nova Calibrator, and SteamVR in one file.
+it: Un confronto registra in un solo file 30 secondi di movimenti del corpo dal driver, da Nova Calibrator e da SteamVR.
+en: The comparison is active. It stops after 30 seconds.
+it: Il confronto è attivo. Si ferma dopo 30 secondi.
 en: The recording folder contains the comparison file.
 it: La cartella delle registrazioni contiene il file di confronto.
 en: The driver data is incomplete. Make sure that SteamVR uses the Nova Calibrator driver of the same version.
 it: I dati del driver sono incompleti. Verifica che SteamVR usi il driver della stessa versione di Nova Calibrator.
 en: The comparison file reached its size limit.
 it: Il file di confronto ha raggiunto il limite di dimensione.
-en: The capture failed. Make sure that SteamVR is on and that the disk has free space.
-it: L'acquisizione non è riuscita. Assicurati che SteamVR sia attivo e che il disco abbia spazio libero.
+en: The comparison failed. Make sure that SteamVR is on and that the disk has free space.
+it: Il confronto non è riuscito. Assicurati che SteamVR sia attivo e che il disco abbia spazio libero.

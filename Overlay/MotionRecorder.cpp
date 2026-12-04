@@ -17,6 +17,8 @@
 #include "PoseRecorder.h"
 #include "RecordingTriggers.h"
 
+#include <shellapi.h>
+
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -486,6 +488,9 @@ bool Start()
 		// At the cap the oldest part goes and the recording goes on.
 		limits.keepNewest = true;
 		limits.clips = ModeChoice() == Mode::Automatic;
+		// The mode's sentence and its button name the seconds a clip holds before a mark.
+		static_assert(PoseRecordingLimits().clipBeforeSeconds == 30.0,
+			"MotionRecorderText.h's AutomaticLine and SaveLast name the seconds before a mark");
 		// A new recording is compact unless the settings record asks for raw.
 		limits.compact = !ctx.motionRecorderRaw;
 		Recorder.SetAlignment(AlignmentNow(ctx));
@@ -606,16 +611,33 @@ void DeleteRecording()
 	const std::wstring path = PoseRecorder::FilePath(folder);
 	DeleteFileW((path + L".new").c_str());
 	DeleteFileW((path + L".keep").c_str());
-	const bool gone = DeleteFileW(path.c_str()) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
+	// The recording goes to the Recycle Bin, so that a player can get it back.
+	// The shell asks nothing and shows nothing: a window on the desktop is not
+	// seen in the headset. A file the Recycle Bin cannot hold (one larger than
+	// the bin, or a drive that has none) is deleted.
+	int shellError = 0;
+	if (Exists(path))
+	{
+		std::wstring from = path;
+		from.push_back(wchar_t(0));
+		SHFILEOPSTRUCTW op = {};
+		op.wFunc = FO_DELETE;
+		op.pFrom = from.c_str();
+		op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+		shellError = SHFileOperationW(&op);
+		if (shellError == 0 && op.fAnyOperationsAborted)
+			shellError = ERROR_CANCELLED;
+	}
 	FileThere = Exists(path);
+	const bool gone = shellError == 0 && !FileThere;
 	if (gone)
 	{
-		AppendSessionLog("motion recording deleted by the player");
+		AppendSessionLog("motion recording moved to the Recycle Bin by the player");
 		ctx.Tell(text::Deleted, CalibrationContext::Tone::Neutral);
 	}
 	else
 	{
-		AppendSessionLog("motion recording not deleted: error " + std::to_string(GetLastError()));
+		AppendSessionLog("motion recording not deleted: shell error " + std::to_string(shellError));
 		ctx.ReportError(std::string(text::CannotDelete) + "\n");
 	}
 }

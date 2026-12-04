@@ -32,7 +32,7 @@ constexpr int SettingsSchema = 2;
 // The Motion Recorder's size cap is one of this many choices
 // (MotionRecorder.h names their sizes), saved as its index.
 constexpr int MotionRecorderCapChoices = 3;
-constexpr int MotionRecorderCapDefault = 1;
+constexpr int MotionRecorderCapDefault = 0;
 
 // The Settings record's switches, each listed once: its member (named as in
 // CalibrationContext), its key and its default. The record's members, the

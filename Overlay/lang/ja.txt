@@ -1245,12 +1245,6 @@ en: Record motion
 ja: モーションを記録
 en: Privacy risk
 ja: プライバシーのリスク
-en: A recording shows how your body moves. Nova Calibrator records only after you start a recording.
-ja: 記録から、体の動きがわかります。記録を開始するまで、何も記録しません。
-en: A recording shows how your body moves. The recording continues in the same file.
-ja: 記録から、体の動きがわかります。記録は同じファイルに続けて保存されます。
-en: A recording shows how your body moves. A new recording replaces this one.
-ja: 記録から、体の動きがわかります。新しい記録は、この記録を置き換えます。
 en: The recording is %d min long. It uses %.2f GB.
 ja: 記録時間：{0} 分、サイズ：{1} GB
 en: Start recording
@@ -1259,22 +1253,8 @@ en: Stop recording
 ja: 記録を停止
 en: Motion recording is on
 ja: モーションを記録中
-en: A recording shows how your body moves, almost as a motion capture does.
-ja: 記録から、モーションキャプチャーに近い精度で体の動きがわかります。
-en: Record only when you accept that another person can see your movements.
-ja: 自分の動きを他の人に見られてもよいときだけ記録してください。
-en: A recording is the most useful data for a problem report.
-ja: 記録は、問題の報告に最も役立つデータです。
-en: You can stop and start the recording at any time.
-ja: 記録はいつでも停止・再開できます。
-en: Nova Calibrator records only after you start a recording and until you stop it.
-ja: 記録するのは、記録を開始してから停止するまでの間だけです。
-en: A recording does not change the diagnostics file.
-ja: 記録は診断ファイルに影響しません。
-en: A recording stays on your computer until you send it.
-ja: 記録は、あなたが送信するまでこのコンピューターに残ります。
-en: A new recording replaces the previous recording. To keep the previous recording, copy the file first.
-ja: 新しい記録は前の記録を置き換えます。前の記録を残すには、先にファイルをコピーしてください。
+en: Recording motion is very useful for debug purposes, but be aware this is akin to motion capture; all of your movements are saved exactly and can be played back.
+ja: モーションの記録はデバッグにとても役立ちますが、これはモーションキャプチャーに近いものです。あなたの動きはすべて正確に保存され、再生できます。
 en: Maximum recording size
 ja: 記録の最大サイズ
 en: One hour of recording can use 0.3 GB. When the file has this size, Nova Calibrator deletes the oldest part of the recording.
@@ -1285,10 +1265,8 @@ en: Delete recording
 ja: 記録を削除
 en: Delete the recording?
 ja: 記録を削除しますか？
-en: Nova Calibrator deletes the recording file from this computer. You cannot get the file back.
-ja: 記録ファイルをこのコンピューターから削除します。削除したファイルは元に戻せません。
-en: Keep recording
-ja: 記録を残す
+en: Nova Calibrator moves the recording file to the Recycle Bin.
+ja: 記録ファイルをごみ箱に移動します。
 en: Recorded %s
 ja: 記録日時：{0}
 en: Drag to turn the view
@@ -1315,12 +1293,12 @@ en: Start a recording. Then you can play it here.
 ja: 記録を開始すると、ここで再生できます。
 en: Nova Calibrator cannot read the recording
 ja: 記録を読み込めません
-en: The recording file is not correct. Delete the recording or start a new recording.
-ja: 記録ファイルが正しくありません。記録を削除するか、新しい記録を開始してください。
-en: The recording has no data.
-ja: 記録にデータがありません。
-en: The recorder stopped before it closed the file. The end of the recording can be missing.
-ja: ファイルを閉じる前に記録が止まりました。記録の最後が欠けている可能性があります。
+en: The recording file is damaged. Delete the recording or start a new recording.
+ja: 記録ファイルが破損しています。記録を削除するか、新しい記録を開始してください。
+en: The last recording is empty. Start a new recording.
+ja: 前回の記録は空です。新しい記録を開始してください。
+en: Nova Calibrator stopped during this recording. The end of the recording can be missing.
+ja: この記録の途中で Nova Calibrator が終了しました。記録の最後が欠けている可能性があります。
 en: Left hand
 ja: 左手
 en: Right hand
@@ -1353,38 +1331,36 @@ en: Nova Calibrator saved the recording to %s
 ja: 記録を保存しました：{0}
 en: Nova Calibrator could not create the recording file in %s.
 ja: {0} に記録ファイルを作成できませんでした。
-en: The recording stopped because the file reached its maximum size.
-ja: ファイルが最大サイズに達したため、記録を停止しました。
-en: The recording stopped because the disk is almost full.
-ja: ディスクの空き容量が少ないため、記録を停止しました。
+en: Nova Calibrator could not delete the oldest part of the recording. The recording stopped.
+ja: 記録の最も古い部分を削除できなかったため、記録を停止しました。
+en: The recording stopped because the disk is almost full. Delete files from the disk to make space.
+ja: ディスクの空き容量が少ないため、記録を停止しました。ディスクのファイルを削除して、空き容量を増やしてください。
 en: Nova Calibrator could not write to the recording file. The recording stopped.
 ja: 記録ファイルに書き込めなかったため、記録を停止しました。
 en: Nova Calibrator did not start the recording. The disk must have more than 4 GB of free space.
 ja: 記録を開始できませんでした。ディスクに 4 GB を超える空き容量が必要です。
 en: Nova Calibrator did not save a recording because it received no data.
 ja: データを受信しなかったため、記録は保存されませんでした。
-en: Nova Calibrator deleted the recording.
-ja: 記録を削除しました。
+en: Nova Calibrator moved the recording to the Recycle Bin.
+ja: 記録をごみ箱に移動しました。
 en: Nova Calibrator could not delete the recording file.
 ja: 記録ファイルを削除できませんでした。
-en: The recording is on for %d min.
+en: The recording started %d min ago.
 ja: 記録開始から {0} 分
 en: Automatic
 ja: 自動
 en: Full
 ja: すべて
-en: A clip starts when a tracking problem occurs. Between clips, nothing is saved.
-ja: トラッキングの問題が起きると、クリップの保存を開始します。クリップ以外は保存しません。
-en: Nova Calibrator saves all motion until you stop the recording.
-ja: 記録を停止するまで、すべてのモーションを保存します。
+en: Nova Calibrator saves a clip when a tracking problem occurs. Each clip starts 30 seconds before the problem.
+ja: トラッキングの問題が起きると、クリップを保存します。各クリップは、問題の 30 秒前から始まります。
 en: Save the last 30 seconds
 ja: 直前の 30 秒を保存
 en: Event
 ja: イベント
 en: You saved this clip.
 ja: 手動で保存したクリップです。
-en: The headset tracking space moved.
-ja: ヘッドセットのトラッキング空間が移動しました。
+en: The headset playspace moved.
+ja: ヘッドセットのプレイスペースが移動しました。
 en: A base station moved.
 ja: ベースステーションが移動しました。
 en: A device lost tracking.
@@ -1482,17 +1458,17 @@ en: "Hide" moves the tracker slowly, so you do not see the jump. For a second or
 ja: 「隠す」は、ジャンプが見えないように、トラッカーをゆっくり動かします。トラッカーは、1～2 秒の間、正しい位置から最大 15 cm 離れることがあります。
 en: Compare tracking
 ja: トラッキングを比較
-en: Stop capture
-ja: 記録を停止
-en: A capture records 30 seconds of body motion from the driver, Nova Calibrator, and SteamVR in one file.
-ja: ドライバー、Nova Calibrator、SteamVR で取得した体の動きを 30 秒間、1 つのファイルに記録します。
-en: The capture is active. It stops after 30 seconds.
-ja: 記録中です。30 秒後に停止します。
+en: Stop comparison
+ja: 比較を停止
+en: A comparison records 30 seconds of body motion from the driver, Nova Calibrator, and SteamVR in one file.
+ja: 比較では、ドライバー、Nova Calibrator、SteamVR で取得した体の動きを 30 秒間、1 つのファイルに記録します。
+en: The comparison is active. It stops after 30 seconds.
+ja: 比較中です。30 秒後に停止します。
 en: The recording folder contains the comparison file.
 ja: 比較ファイルを記録フォルダーに保存しました。
 en: The driver data is incomplete. Make sure that SteamVR uses the Nova Calibrator driver of the same version.
 ja: ドライバーのデータが不完全です。SteamVR が同じバージョンの Nova Calibrator ドライバーを使用しているか確認してください。
 en: The comparison file reached its size limit.
 ja: 比較ファイルがサイズの上限に達しました。
-en: The capture failed. Make sure that SteamVR is on and that the disk has free space.
-ja: 記録に失敗しました。SteamVR が起動していること、ディスクに空き容量があることを確認してください。
+en: The comparison failed. Make sure that SteamVR is on and that the disk has free space.
+ja: 比較に失敗しました。SteamVR が起動していること、ディスクに空き容量があることを確認してください。
