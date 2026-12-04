@@ -224,7 +224,8 @@ Keep these names exact or the release deliberately fails closed:
 - Stable tag: `novacalibrator-vMAJOR.MINOR.PATCH` with no suffix.
 - Package asset: `NovaCalibrator-MAJOR.MINOR.PATCH.zip`.
 - Exactly one asset with that name, containing the normal single-folder package with
-  `Install.ps1`, `Uninstall.ps1`, `app/NovaCalibrator.exe`, and the driver DLL.
+  `Install.ps1`, `Uninstall.ps1`, their `.cmd` launchers, `app/NovaCalibrator.exe`,
+  and the driver DLL.
 - The published asset must expose GitHub's `sha256:` digest. Verify that digest against
   the provenance record before publishing.
 - Exactly one signature asset, `NovaCalibrator-MAJOR.MINOR.PATCH.zip.minisig`, made

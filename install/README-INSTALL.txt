@@ -22,28 +22,24 @@ OPTION 1: Install with the script (recommended)
 2.  Make sure that the Steam icon is not in the system tray.
 3.  Extract all the files in this zip file to a folder, for example
     Downloads\Nova Calibrator.
-4.  Do not move files out of the "app" and "driver" folders.
+4.  Do not move files out of the extracted folder.
 
-    NOTE: Install.ps1 reads the "app" and "driver" folders next to it.
+    NOTE: Install.cmd starts Install.ps1. Install.ps1 reads the "app" and
+    "driver" folders next to it.
 
-5.  Unblock the extracted files. Windows blocks scripts that come from the
-    internet. Do one of these procedures:
+5.  Double-click Install.cmd.
 
-    a.  Select all the extracted files.
-    b.  Right-click the files and select "Properties".
-    c.  Select the "Unblock" check box.
-    d.  Click "OK".
+    NOTE: Windows can hide the end of a file name. Then two files have the
+    name "Install". Install.cmd is the file of the type "Windows Command
+    Script".
 
-    or:
+    NOTE: Windows can show a warning because the file came from the
+    internet. If Windows shows "Windows protected your PC", click
+    "More info". Then click "Run anyway". If Windows shows "Open File -
+    Security Warning", click "Run".
 
-    a.  Open PowerShell in the extracted folder.
-    b.  Type this command:
-
-            Get-ChildItem -Recurse | Unblock-File
-
-6.  Right-click Install.ps1 and select "Run with PowerShell".
-7.  When Windows asks for administrator permission, click "Yes".
-8.  When the installer shows "Install the Lighthouse module? [Y/N]", type Y
+6.  When Windows asks for administrator permission, click "Yes".
+7.  When the installer shows "Install the Lighthouse module? [Y/N]", type Y
     or N.
 
     NOTE: The Lighthouse module adds a page that shows each base station and
@@ -51,14 +47,14 @@ OPTION 1: Install with the script (recommended)
     station tools. To add or remove the module later, do this procedure
     again.
 
-9.  When the installer shows "Install the Post Processing module? [Y/N]",
+8.  When the installer shows "Install the Post Processing module? [Y/N]",
     type Y or N.
 
     NOTE: The Post Processing module adds a page with filters for your
     trackers. The filters decrease shake and soften jumps. To add or remove
     the module later, do this procedure again.
 
-10. When the installer shows "Install the Motion Recorder module? [Y/N]",
+9.  When the installer shows "Install the Motion Recorder module? [Y/N]",
     press Y only if you need this module.
 
     NOTE: If you do not press Y in 10 seconds, the answer is N. If you press
@@ -70,13 +66,13 @@ OPTION 1: Install with the script (recommended)
     an earlier installation. To add or remove the module later, do this
     procedure again.
 
-11. If the installer shows "Uninstall it and continue? [Y/N]", type Y.
+10. If the installer shows "Uninstall it and continue? [Y/N]", type Y.
 
     NOTE: The installer shows this question if OpenVR-SpaceCalibrator is
     installed. If two calibrators operate together, they apply the
     calibration two times.
 
-12. Start SteamVR.
+11. Start SteamVR.
 
 Nova Calibrator starts with SteamVR and shows in the SteamVR dashboard.
 
@@ -89,8 +85,7 @@ To remove Nova Calibrator:
 
 1.  Close Steam.
 2.  Make sure that the Steam icon is not in the system tray.
-3.  Right-click Uninstall.ps1 in the extracted folder and select
-    "Run with PowerShell".
+3.  Double-click Uninstall.cmd in the extracted folder.
 4.  When Windows asks for administrator permission, click "Yes".
 
 NOTE: You can also remove "Nova Calibrator" in Windows "Settings" > "Apps".
@@ -219,6 +214,13 @@ Notes
 - NovaCalibrator.exe does not have a code signature. Thus, Windows
   SmartScreen can show a warning for it. This is normal. To start the app,
   click "More info". Then click "Run anyway".
+- Install.cmd and Uninstall.cmd start the scripts with Windows PowerShell.
+  Windows has a policy that can prevent scripts. The two files tell Windows
+  PowerShell to ignore this policy for that one start. They do not change the
+  policy of your PC.
+- If the installer shows "running scripts is disabled on this system", an
+  administrator of the PC set the policy and the installer script cannot
+  start. Use OPTION 2.
 - Nova Calibrator needs the SteamVR option for multiple drivers. The app sets
   this option to on each time that it starts. Thus, the two installation
   procedures give the same result. The installer script also sets the option

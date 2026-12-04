@@ -90,7 +90,7 @@ function Reset-Runtime {
     Get-ChildItem (Join-Path $Runtime 'drivers') -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
 }
 
-# Windows PowerShell, as "Run with PowerShell" uses. A package from before
+# Windows PowerShell, as Install.cmd uses. A package from before
 # -Unattended existed still pauses at the end, so feed it blank lines.
 function Invoke-Script([string]$script, [string[]]$arguments) {
     $keys = Join-Path $work 'enter.txt'

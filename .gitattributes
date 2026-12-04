@@ -1,0 +1,3 @@
+# Command scripts keep Windows line endings: cmd.exe can read a label wrongly in
+# a file that has only line feeds.
+*.cmd text eol=crlf
