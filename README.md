@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/VividNightmareUnleashed/NovaCalibrator?label=stable&sort=date&display_name=release&color=brightgreen)](https://github.com/VividNightmareUnleashed/NovaCalibrator/releases/latest)
 [![Latest prerelease](https://img.shields.io/github/v/release/VividNightmareUnleashed/NovaCalibrator?include_prereleases&label=prerelease&sort=date&display_name=release&filter=*-*&color=orange)](https://github.com/VividNightmareUnleashed/NovaCalibrator/releases)
-[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.2.4--rc.2-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/dd07a2d6d19d14c5f0775e52c8061e25acfefcccb822b6419787b93924840f32)
+[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.3.0-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/b76ea7f764e08d66e49a12d6ff86470cc62038b283fe69dd7507243692bcf5c4)
 [![SteamVR](https://img.shields.io/badge/SteamVR-Windows%20x64-1b2838?logo=steam&logoColor=white)](https://store.steampowered.com/app/250820/SteamVR/)
 [![OpenVR](https://img.shields.io/badge/OpenVR-C%2B%2B17-00599C?logo=cplusplus&logoColor=white)](https://github.com/ValveSoftware/openvr)
 
