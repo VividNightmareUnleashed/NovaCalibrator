@@ -1395,7 +1395,7 @@ void TrackingReturnScenarios(Check check)
 		{
 			vr::DriverPose_t p{};
 			p.deviceIsConnected = true;
-			p.poseIsValid = !(invalid && i == 1);
+			p.poseIsValid = !invalid || i != 1;
 			p.result = i == 1 ? vr::TrackingResult_Calibrating_OutOfRange : vr::TrackingResult_Running_OK;
 			p.qRotation.w = p.qWorldFromDriverRotation.w = p.qDriverFromHeadRotation.w = 1.0;
 			if (i == 2)
