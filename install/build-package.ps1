@@ -88,8 +88,10 @@ Copy-Item $driverDll $driverBin
 Copy-Item (Join-Path $PSScriptRoot 'Install.ps1')        $stageDir
 # The launchers a player starts: the PC's execution policy can refuse a script
 # that is started directly, and it does not apply to a .cmd file.
-Copy-Item (Join-Path $PSScriptRoot 'Install.cmd')        $stageDir
-Copy-Item (Join-Path $PSScriptRoot 'Uninstall.cmd')      $stageDir
+# Their names say what they are, because Windows can hide the extension and
+# would then show two files called "Install".
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install Nova Calibrator.cmd')   $stageDir
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Uninstall Nova Calibrator.cmd') $stageDir
 Copy-Item (Join-Path $PSScriptRoot 'Uninstall.ps1')      $stageDir
 Copy-Item (Join-Path $PSScriptRoot 'FilesystemPolicy.ps1') $stageDir
 Copy-Item (Join-Path $PSScriptRoot 'README-INSTALL.txt') $stageDir
@@ -154,4 +156,4 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
 try { $zip.Entries | ForEach-Object { Write-Host "  $($_.FullName)" } } finally { $zip.Dispose() }
 Write-Host ""
-Write-Host "Test: extract the zip and double-click Install.cmd."
+Write-Host "Test: extract the zip and double-click `"Install Nova Calibrator.cmd`"."

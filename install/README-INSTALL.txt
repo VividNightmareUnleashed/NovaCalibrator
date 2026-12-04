@@ -24,14 +24,13 @@ OPTION 1: Install with the script (recommended)
     Downloads\Nova Calibrator.
 4.  Do not move files out of the extracted folder.
 
-    NOTE: Install.cmd starts Install.ps1. Install.ps1 reads the "app" and
-    "driver" folders next to it.
+    NOTE: "Install Nova Calibrator.cmd" starts Install.ps1. Install.ps1
+    reads the "app" and "driver" folders next to it.
 
-5.  Double-click Install.cmd.
+5.  Double-click "Install Nova Calibrator.cmd".
 
-    NOTE: Windows can hide the end of a file name. Then two files have the
-    name "Install". Install.cmd is the file of the type "Windows Command
-    Script".
+    NOTE: Windows can hide the end of a file name. Then the name of the file
+    is "Install Nova Calibrator".
 
     NOTE: Windows can show a warning because the file came from the
     internet. If Windows shows "Windows protected your PC", click
@@ -85,7 +84,7 @@ To remove Nova Calibrator:
 
 1.  Close Steam.
 2.  Make sure that the Steam icon is not in the system tray.
-3.  Double-click Uninstall.cmd in the extracted folder.
+3.  Double-click "Uninstall Nova Calibrator.cmd" in the extracted folder.
 4.  When Windows asks for administrator permission, click "Yes".
 
 NOTE: You can also remove "Nova Calibrator" in Windows "Settings" > "Apps".
@@ -214,10 +213,10 @@ Notes
 - NovaCalibrator.exe does not have a code signature. Thus, Windows
   SmartScreen can show a warning for it. This is normal. To start the app,
   click "More info". Then click "Run anyway".
-- Install.cmd and Uninstall.cmd start the scripts with Windows PowerShell.
-  Windows has a policy that can prevent scripts. The two files tell Windows
-  PowerShell to ignore this policy for that one start. They do not change the
-  policy of your PC.
+- "Install Nova Calibrator.cmd" and "Uninstall Nova Calibrator.cmd" start
+  the scripts with Windows PowerShell. Windows has a policy that can prevent
+  scripts. The two files tell Windows PowerShell to ignore this policy for
+  that one start. They do not change the policy of your PC.
 - If the installer shows "running scripts is disabled on this system", an
   administrator of the PC set the policy and the installer script cannot
   start. Use OPTION 2.

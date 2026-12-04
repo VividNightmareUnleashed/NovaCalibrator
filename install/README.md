@@ -1,8 +1,8 @@
 # Nova Calibrator install packages
 
 `build-package.ps1` builds the **zip package**: `Install.ps1` and
-`Uninstall.ps1`, the `Install.cmd` and `Uninstall.cmd` that start them, and the
-build outputs. It is the only distribution; the earlier
+`Uninstall.ps1`, the `Install Nova Calibrator.cmd` and `Uninstall Nova Calibrator.cmd`
+that start them, and the build outputs. It is the only distribution; the earlier
 NSIS installer was dropped, since unsigned NSIS stubs trip Defender's Wacatac
 heuristic.
 
@@ -17,13 +17,15 @@ complete source-state SHA-256, commit, timestamp, and built-binary hashes.
 Install and uninstall work identically to the release package; only the
 packaging differs.
 
-A player starts `Install.cmd`, not the script. Windows refuses a script that is
+A player starts `Install Nova Calibrator.cmd`, not the script. Windows refuses a script that is
 started directly when the PC's execution policy is `Restricted`, which is the
 default, and the **Run with PowerShell** menu entry no longer sets the policy
 aside. The launcher passes `-ExecutionPolicy Bypass` for that one start, as the
 scripts do when they start again with administrator permission. Only a policy
 set by Group Policy still stops it; the manual procedure in
-`README-INSTALL.txt` is for that PC.
+`README-INSTALL.txt` is for that PC. The launchers have their own names because
+Windows can hide file extensions, and a launcher called `Install.cmd` would then
+show beside `Install.ps1` as a second file called "Install".
 
 `Install.ps1` still removes installations made by the old NSIS installer before
 upgrading, including a registered custom location whose final directory is

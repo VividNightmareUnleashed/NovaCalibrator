@@ -1,6 +1,6 @@
 @echo off
-rem Starts Uninstall.ps1 with Windows PowerShell. Install.cmd says why a
-rem launcher is necessary.
+rem Starts Uninstall.ps1 with Windows PowerShell. "Install Nova Calibrator.cmd"
+rem says why a launcher is necessary.
 rem
 rem Delayed expansion stays off so that a "!" in the folder name is kept.
 setlocal DisableDelayedExpansion

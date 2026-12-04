@@ -27,8 +27,8 @@ since been largely rewritten, so calibrating is more accurate and harder to get 
    [latest release](https://github.com/VividNightmareUnleashed/NovaCalibrator/releases/latest).
    Ignore GitHub's **Source code** archives; they don't contain the program.
 2. Close Steam completely, including from the system tray, not just SteamVR.
-3. Extract the zip and double-click `Install.cmd`. If Windows shows a warning
-   for the file, choose **More info** and then **Run anyway**.
+3. Extract the zip and double-click `Install Nova Calibrator.cmd`. If Windows
+   shows a warning for the file, choose **More info** and then **Run anyway**.
    `README-INSTALL.txt` in the zip has the full steps and a manual install.
 
 Nova Calibrator then opens in the SteamVR dashboard every time SteamVR starts. If

@@ -62,7 +62,7 @@ $extract = Join-Path ([IO.Path]::GetTempPath()) ("qc-vt-" + [guid]::NewGuid())
 Expand-Archive -LiteralPath $Package -DestinationPath $extract
 try {
     $files = @(Get-ChildItem -LiteralPath $extract -Recurse -File |
-        Where-Object Extension -in '.exe', '.dll', '.ps1' |
+        Where-Object Extension -in '.exe', '.dll', '.ps1', '.cmd' |
         Sort-Object FullName |
         ForEach-Object {
             [pscustomobject]@{
