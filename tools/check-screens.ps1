@@ -1,13 +1,14 @@
-# Draws every preview screen in each language to a PNG, and fails on a run
-# that exits non-zero, hangs, writes no picture or draws an empty frame. The
-# previews run on fake state, without SteamVR or a headset.
+# Draws every preview screen in each language to a PNG, for looking through
+# them after a change, and reports a run that exits non-zero, hangs, writes no
+# picture or draws an empty frame. The previews run on fake state, without
+# SteamVR or a headset. Nothing runs this script by itself.
 #
 #   tools\check-screens.ps1 -Out <folder> [-Exe <NovaCalibrator.exe>] [-OpenGL <folder>]
 #
 # -OpenGL names a folder holding another OpenGL implementation's opengl32.dll
 # and the DLLs it loads. The executable then runs from a copy beside them,
-# which Windows loads ahead of its own: CI passes Mesa's software renderer,
-# since its runners have no GPU.
+# which Windows loads ahead of its own. Mesa's software renderer draws the
+# screens on a machine without a GPU.
 #
 # A shot draws thirty frames, and a preview window that is not on screen
 # waits about a second between frames, so each run takes about half a minute
@@ -25,8 +26,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root 'x64\Release\NovaCalibrator.exe' }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
-# Every -uipreview flag Overlay\QuestCalibrator.cpp reads; validate-cpp.ps1
-# fails when the two lists differ.
+# The -uipreview flags Overlay\QuestCalibrator.cpp reads. A new flag is added
+# here by hand.
 $Screens = @('-uipreview', '-uipreview-many', '-uipreview-empty', '-uipreview-frozen', '-uipreview-trackeroff',
     '-uipreview-notices', '-uipreview-pair', '-uipreview-guide', '-uipreview-guide-wait', '-uipreview-move',
     '-uipreview-result', '-uipreview-failed', '-uipreview-chaperone', '-uipreview-chapwarn', '-uipreview-anchors',

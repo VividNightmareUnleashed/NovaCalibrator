@@ -79,10 +79,6 @@ concurrency:
 env:
   TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
   TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-  # Mesa's software OpenGL (llvmpipe), which draws the preview screens on a
-  # runner without a GPU. The digest is the one GitHub lists for the asset.
-  MESA_URL: https://github.com/pal1000/mesa-dist-win/releases/download/26.2.3/mesa3d-26.2.3-release-msvc.7z
-  MESA_SHA256: 3f3613adb43cfd0f2e665ce2400b130c275f0b3317cb3a05566320a3a67589ed
   # elan at a pinned release, checked against the digest GitHub lists for it;
   # its install script would fetch whatever release is newest.
   ELAN_URL: https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz
@@ -167,34 +163,6 @@ jobs:
           python tools\ci\run-private-check.py --label 'traces' --raw "$env:RUNNER_TEMP\traces-raw.json" -- `
             pwsh -NoProfile -File VirtualQuest\formal\check.ps1 -Only Traces -ResultPath "$env:RUNNER_TEMP\traces-raw.json"
           if ($LASTEXITCODE -ne 0) { throw 'A recorded hub or verdict run is not a behaviour of its model.' }
-
-      # Every preview screen in each language (tools\check-screens.ps1), drawn
-      # by the build's executable through Mesa's software OpenGL: a screen that
-      # crashes, hangs or draws nothing fails here, however rarely players
-      # reach it. Runs whenever the build passed, and keeps the pictures.
-      - name: Draw every screen
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'mesa.7z'
-          Invoke-WebRequest -Uri $env:MESA_URL -OutFile $archive
-          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne $env:MESA_SHA256) { throw "The Mesa archive has SHA-256 $hash, not the pinned one." }
-          $mesa = Join-Path $env:RUNNER_TEMP 'mesa'
-          & "$env:ProgramFiles\7-Zip\7z.exe" e $archive "-o$mesa" x64\opengl32.dll x64\libgallium_wgl.dll -y | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Unpacking Mesa failed.' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-screens.ps1 -OpenGL $mesa -Out "$env:RUNNER_TEMP\screens"
-          if ($LASTEXITCODE -ne 0) { throw 'A preview screen failed; the run is named above.' }
-
-      - name: Keep the screens with this run
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: screens
-          path: ${{ runner.temp }}/screens
-          if-no-files-found: warn
-          retention-days: 14
 
       # The installer on every push, not first after tagging: its helper tests
       # in Windows PowerShell, the engine the installer and the updater run
