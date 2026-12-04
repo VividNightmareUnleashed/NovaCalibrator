@@ -127,13 +127,18 @@ filters, all off until you switch the page on:
 
 - **One Euro** steadies trackers that shake while you stand still and adds almost no
   delay when you move.
-- **Soften jumps** lets a tracker glide to its corrected position in a tenth of a
-  second instead of jumping there.
+- **Jumps** deals with a tracker that jumps to a corrected position. **Soften**
+  lets it glide there in a tenth of a second. **Hide** holds a jump of up to 15 cm
+  and lets it out slowly enough that it is not seen, which keeps the tracker away
+  from its real position for up to a second or two.
 - **Classic** lowers SteamVR's motion prediction for the devices you choose, as
-  OpenVR-SmoothTracking does. Only you see the difference.
+  OpenVR-SmoothTracking does. Only you see the difference. It has its own switch
+  and starts off: One Euro is the better choice for most setups.
 
-The first two never touch the headset or the headset tracker, and none of them
-changes what calibration measures.
+One Euro and Jumps act on the devices you pick under **Devices to filter**. The
+headset is in that list for One Euro, off until you pick it, because a filtered
+headset can cause motion sickness. Jumps never changes the headset, no filter
+touches the headset tracker, and none of them changes what calibration measures.
 
 While the page is on, other post-processing add-ons such as OpenVR-SmoothTracking
 have no effect on the devices Nova Calibrator filters, so a device never gets two
