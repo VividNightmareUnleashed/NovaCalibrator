@@ -1,0 +1,90 @@
+# License
+
+Nova Calibrator (formerly QuestCalibrator)
+Copyright (c) 2026 VividNightmare. All rights reserved.
+
+Nova Calibrator ("the Software") is free to download and use. It is licensed, not sold:
+this license does not transfer ownership of the Software or any part of it. By
+downloading, installing or using the Software you agree to these terms. The third-party
+components listed below and in THIRD-PARTY-NOTICES.txt stay under their own licenses, and
+nothing here limits the rights those licenses give you.
+
+## 1. Grant of license
+
+You are granted a personal, non-exclusive, non-transferable, non-sublicensable, revocable
+license to install and use the Software on computers you use.
+
+## 2. What you may not do
+
+- **Redistribute** the Software in any form, as binaries, installers or any of its files,
+  modified or unmodified, without prior permission from VividNightmare. Point people to
+  the official download instead.
+- **Sell** the Software, or include it or any part of it in other products, packages or
+  bundles.
+- **Alter** the Software: you may not modify, adapt, patch or create derivative works of
+  it.
+- **Reverse engineer** the Software: you may not decompile, disassemble or otherwise
+  attempt to extract its source code, except to the limited extent applicable law
+  expressly permits this despite this restriction.
+
+## 3. Termination
+
+This license remains in effect until terminated. It terminates automatically, without
+notice, if you violate any of these terms. Upon termination you must stop using the
+Software and delete every copy in your possession. Sections 4 through 6 survive
+termination.
+
+## 4. Ownership
+
+The Software, including its code, design and documentation, remains the exclusive
+property of VividNightmare, except for the third-party components below. All rights not
+expressly granted in this license are reserved.
+
+## 5. Updates and support
+
+Updates may be provided at VividNightmare's discretion and are governed by this license.
+No obligation is assumed to provide updates, support, or compatibility with future
+SteamVR, OpenVR or headset software.
+
+## 6. No warranty; limitation of liability
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL VIVIDNIGHTMARE BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+## Upstream and vendored code
+
+Nova Calibrator is based on OpenVR-SpaceCalibrator by Justin Li (pushrax).
+Those portions were received under the MIT License below, which continues to
+apply to them and must be retained; the original, unrestricted project remains
+available at https://github.com/pushrax/OpenVR-SpaceCalibrator. No code from
+other forks of OpenVR-SpaceCalibrator is included; ideas credited to other
+forks were reimplemented independently. MinHook is vendored under its own
+BSD-2-Clause license, and the other third-party components are listed in
+THIRD-PARTY-NOTICES.txt.
+
+---
+
+MIT License
+
+Copyright (c) 2020 Justin Li
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
