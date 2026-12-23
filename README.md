@@ -102,7 +102,7 @@ To change which devices you calibrate with, open the **…** menu, choose **Sele
 pair** and pick one device from each tracking system. **Identify** makes a tracker or
 controller show itself. Nova Calibrator remembers the pair.
 
-![Choosing the pair](images/nova-pair.png)
+![Selecting the pair](images/nova-pair.png)
 
 When it finishes, check in VR that your trackers line up. Nova Calibrator can send a
 SteamVR notification when the alignment starts to look off, and **Recent activity**,
@@ -176,6 +176,8 @@ to fill in a partial set.
 | **Hybrid** (default with a tracker) | Standard, and it smooths short gaps between a tracker's reports. |
 | **Full** | Standard, and it covers a tracker that stays out of sight, goes silent or disconnects. |
 
+![Full Body Estimation with a mix of real and estimated trackers](images/nova-full-body.png)
+
 Estimates can differ from your movements, most of all when you sit, cross your legs or
 move a foot that has no tracker.
 
@@ -237,6 +239,8 @@ If you forget, the session is still there: Nova Calibrator also writes one to
 Nova Calibrator, and when it stops on an error, with a name that ends in why
 (`-steamvr-quit`, `-steamvr-crash`, `-window-closed` or `-fatal-error`). Diagnostics
 files leave out your name and folder paths.
+
+![The Debug page after an export](images/nova-debug.png)
 
 ## License
 
