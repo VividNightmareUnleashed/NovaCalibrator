@@ -1,10 +1,10 @@
 # <img src="images/nova-icon.png" alt="" width="40" align="top"> Nova Calibrator
 
 [![Latest release](https://img.shields.io/github/v/release/VividNightmareUnleashed/NovaCalibrator?label=stable&sort=date&display_name=release&color=brightgreen)](https://github.com/VividNightmareUnleashed/NovaCalibrator/releases/latest)
-[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.3.1-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/41171610d5e73fb2beb5dd7f2194307f5761082f09debded989ad931076b16cb)
+[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.4.0-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/d015305861581d0efca8ae6915c18a2253b7598b968fb712d94fdc5a8ab7daff)
 [![SteamVR](https://img.shields.io/badge/SteamVR-Windows%20x64-1b2838?logo=steam&logoColor=white)](https://store.steampowered.com/app/250820/SteamVR/)
 
-Play in SteamVR with a Meta Quest headset and lighthouse trackers or controllers at
+Play in SteamVR with a headset like the Meta Quest and lighthouse trackers or controllers at
 the same time. Nova Calibrator lines the two tracking systems up into one
 playspace, so your full-body trackers sit where your body is, and it can keep them
 lined up while you play.
@@ -23,8 +23,9 @@ since been largely rewritten, so calibrating is more accurate and harder to get 
 
 - A Windows PC (64-bit) with a current SteamVR. Start SteamVR once before you
   install, so the installer can find it.
-- A Meta Quest headset playing through SteamVR (Virtual Desktop, Steam Link, Air
-  Link or Quest Link, for example).
+- A headset playing through SteamVR. Tested are Quest 2 and Quest Pro over Virtual
+  Desktop, Quest Pro over Steam Link, Quest 3 over RinCast and a wired PlayStation
+  VR2. Others can work too.
 - Lighthouse trackers or controllers, with their base stations.
 - For continuous calibration, optionally, a spare lighthouse tracker to strap to the
   headset.
@@ -41,18 +42,19 @@ since been largely rewritten, so calibrating is more accurate and harder to get 
 
 Nova Calibrator then opens in the SteamVR dashboard every time SteamVR starts. If
 QuestCalibrator is installed, the installer replaces it and keeps your calibration
-and settings. It also asks whether you want the optional modules: **Lighthouse**, a
-page that shows your base stations and which of them each device can see, and
-**Post Processing**, a page of filters for your trackers. Run the installer again
-to add or remove one.
+and settings. It also asks whether you want the optional modules: **Post Processing**,
+a page of filters for your trackers, and **Full Body Estimation**, which adds virtual
+trackers for body parts that have none and can cover a tracker that is lost. Run the
+installer again to add or remove one.
 
 The installer also offers the **Motion Recorder** module, which is for development
 and playtests: it can record how your headset, controllers and trackers move, and
 play the recording back. A recording shows how your body moves, so the module is
 left out unless you press Y within 10 seconds, each time you run the installer.
 
-The first time it opens, Nova Calibrator walks you through your language, your
-headset, the kinds of tracker you use, automatic updates and a first calibration.
+The first time it opens, Nova Calibrator asks for your language, whether to check for
+updates, your PCVR method and your headset, with what it detected already picked. Then
+it guides you through a first calibration.
 
 ![The first-launch setup](images/nova-setup.png)
 
@@ -96,19 +98,19 @@ you the result.
 
 ![Getting set to calibrate](images/nova-guide.png)
 
-To change which devices you calibrate with, open **…** next to the length and choose
-**Choose the pair**: one Quest device and one SteamVR device. **Identify** makes the
-two you picked vibrate or blink.
+To change which devices you calibrate with, open the **…** menu, choose **Select the
+pair** and pick one device from each tracking system. **Identify** makes a tracker or
+controller show itself. Nova Calibrator remembers the pair.
 
 ![Choosing the pair](images/nova-pair.png)
 
 When it finishes, check in VR that your trackers line up. Nova Calibrator can send a
-SteamVR notification when the alignment starts to look off, and **Recent activity**
-on the same page says what it corrected and when.
+SteamVR notification when the alignment starts to look off, and **Recent activity**,
+in the **…** menu, says what it corrected and when.
 
 If the alignment is right in one part of your room but off in another, open
-**Field anchors**, stand in the bad spot and press **Add field anchor**. That spot
-gets its own correction, blended in as you walk around.
+**Field anchors** in the **…** menu, stand in the bad spot and press **Add field
+anchor**. That spot gets its own correction, blended in as you walk around.
 
 ## Keep it aligned while you play
 
@@ -147,13 +149,35 @@ settings.
 Without a headset tracker, Nova Calibrator still corrects the jumps it can detect and
 warns you when the alignment drifts.
 
-## Base stations
+## When a tracker is lost
 
-With the Lighthouse module installed, the **Lighthouse** page lists your base
-stations, which ones each device can see, and which drops out most often. It's the
-quickest way to find a badly placed station.
+**IMU Fallback**, a switch on the **Calibration** page, keeps a tracker or controller
+on your body for a while when no base station sees it. It uses the device's own motion
+sensor and the devices next to it. It learns while you play, so give it some minutes.
 
-![The Lighthouse page](images/nova-lighthouse.png)
+## Full Body Estimation
+
+With the Full Body Estimation module installed, Nova Calibrator can estimate the body
+parts you have no tracker for. You can use it with a headset and controllers alone, or
+to fill in a partial set.
+
+1. Make sure the SteamVR floor matches the floor in your room, and calibrate first if
+   you have trackers.
+2. Open **Full Body Estimation** and turn on the switch at the top. Stand straight with
+   your feet apart, look forward and hold your arms out to the sides.
+3. Check the 3D view. Blue is a real pose, purple is IMU Fallback and green is an
+   estimate. If it asks about tracker roles, match each number to a body part and
+   select **Apply**.
+4. Calibrate your avatar in the game.
+
+| Mode | When it estimates a body part |
+|---|---|
+| **Standard** (default without a tracker) | You had no tracker there when you measured your pose. |
+| **Hybrid** (default with a tracker) | Standard, and it smooths short gaps between a tracker's reports. |
+| **Full** | Standard, and it covers a tracker that stays out of sight, goes silent or disconnects. |
+
+Estimates can differ from your movements, most of all when you sit, cross your legs or
+move a foot that has no tracker.
 
 ## Post processing
 
@@ -201,10 +225,13 @@ session logs. A setup problem needs what its form asks for: the installer's wind
 text, or a diagnostics file.
 (QuestCalibrator's logs stay in `%LOCALAPPDATA%\QuestCalibrator\`.)
 
-If the alignment goes wrong during play, turn on **Detailed calibration logging** in
-Settings. Then press **Save diagnostics file** once while things look right, and again
-after the problem shows up, before you recalibrate or restart. Say whether the problem
-shows in SteamVR itself or only in the game, and which devices look out of place.
+If the alignment goes wrong during play, open the **Debug** page and follow its steps.
+**Export .zip** then puts the logs, the diagnostics, SteamVR's `vrserver.txt` and, with
+the Motion Recorder module, a recording into one file. A recording shows how your body
+moves, and issues are public, so decide who gets it. For a quick snapshot, press **Save
+diagnostics file** in Settings once while things look right, and again after the problem
+shows up, before you recalibrate or restart. Say whether the problem shows in SteamVR
+itself or only in the game, and which devices look out of place.
 If you forget, the session is still there: Nova Calibrator also writes one to
 `%LOCALAPPDATA%\NovaCalibrator\diagnostics\` when SteamVR quits or crashes, when you close
 Nova Calibrator, and when it stops on an error, with a name that ends in why

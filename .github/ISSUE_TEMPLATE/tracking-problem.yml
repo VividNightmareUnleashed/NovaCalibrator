@@ -1,5 +1,5 @@
 name: Tracking or calibration problem
-description: Devices are in the wrong position, or a calibration or correction fails. The report must have vrserver.txt and a diagnostics file.
+description: Devices are in the wrong position, or a calibration or correction fails. The report must have vrserver.txt and a diagnostics file, or the .zip file from the Debug page.
 labels: ["bug"]
 body:
   - type: markdown
@@ -8,6 +8,8 @@ body:
         This report must have two files: the SteamVR server log ("vrserver.txt") and a Nova Calibrator diagnostics file.
         Drag each file into its box below.
         Attach each file as it is. Do not put the files in a .zip file and do not paste their text.
+        As an alternative, attach the .zip file that "Export .zip" on the "Debug" page of Nova Calibrator makes. It has both files.
+        This report is public. The .zip file can also have a motion recording, and anyone with the recording can replay your movements. GitHub does not accept a .zip file larger than 25 MB.
 
   - type: textarea
     id: problem
@@ -113,7 +115,8 @@ body:
         The file is in the "logs" folder of Steam, usually `C:\Program Files (x86)\Steam\logs\vrserver.txt`.
         Attach the file before you start SteamVR again.
         If SteamVR started again after the problem, also attach "vrserver.previous.txt" from the same folder.
-      placeholder: Drag vrserver.txt into this box.
+        If you have the .zip file from the "Debug" page, attach it here. Then leave the next box empty.
+      placeholder: Drag vrserver.txt or the NovaCalibrator-debug .zip file into this box.
     validations:
       required: true
 
@@ -125,17 +128,18 @@ body:
         In Nova Calibrator, open "Settings" and select "Save diagnostics file". Explorer then shows the file.
         If Nova Calibrator does not open, attach the newest file in `%LOCALAPPDATA%\NovaCalibrator\diagnostics`.
         Nova Calibrator writes a file there when SteamVR stops and when Nova Calibrator closes.
-        If the alignment goes wrong during play, turn on "Detailed calibration logging" in "Settings".
+        If the alignment goes wrong during play, turn on "Detailed calibration logging" on the "Debug" page.
         Then save one file when the alignment is correct and one file after the problem occurs.
         The diagnostics file does not include your name or folder paths.
+        Not necessary if you attached the .zip file from the "Debug" page.
       placeholder: Drag the NovaCalibrator-diagnostics file into this box.
     validations:
-      required: true
+      required: false
 
   - type: checkboxes
     id: attached
     attributes:
       label: Files
       options:
-        - label: I attached vrserver.txt and a diagnostics file, each as it is, not in a .zip file.
+        - label: I attached vrserver.txt and a diagnostics file, each as it is, or the .zip file from the "Debug" page.
           required: true

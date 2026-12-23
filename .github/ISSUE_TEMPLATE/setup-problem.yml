@@ -6,7 +6,8 @@ body:
     attributes:
       value: |
         The files that this report must have depend on the location of the problem. Each box below tells you which file to attach.
-        Attach each file as it is. Do not put the files in a .zip file.
+        Attach each file as it is. Do not put the files in a .zip file yourself.
+        As an alternative, attach the .zip file that "Export .zip" on the "Debug" page of Nova Calibrator makes. It has all of these files. It can also have a motion recording, and this report is public.
 
   - type: dropdown
     id: area
