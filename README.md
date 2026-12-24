@@ -1,7 +1,7 @@
 # <img src="images/nova-icon.png" alt="" width="40" align="top"> Nova Calibrator
 
 [![Latest release](https://img.shields.io/github/v/release/VividNightmareUnleashed/NovaCalibrator?label=stable&sort=date&display_name=release&color=brightgreen)](https://github.com/VividNightmareUnleashed/NovaCalibrator/releases/latest)
-[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.4.0-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/d015305861581d0efca8ae6915c18a2253b7598b968fb712d94fdc5a8ab7daff)
+[![VirusTotal Scan](https://img.shields.io/badge/VirusTotal-1.4.1-394EFF?logo=virustotal&logoColor=white)](https://www.virustotal.com/gui/file/13d59cdb25d8dc9af481781f776eebdf3b149b9c5d9fa3e7eb8a4b1629b9022f)
 [![SteamVR](https://img.shields.io/badge/SteamVR-Windows%20x64-1b2838?logo=steam&logoColor=white)](https://store.steampowered.com/app/250820/SteamVR/)
 
 Play in SteamVR with a headset like the Meta Quest and lighthouse trackers or controllers at
